@@ -41,5 +41,10 @@
     "name": "System info",
     "command": "/path/to/monitors/sysinfo/sysinfo.sh",
     "interval": 5
+  },
+  {
+    "name": "Tailscale",
+    "command": "/path/to/monitors/tailscale/tailscale-status.sh",
+    "interval": 10
   }
 ]
