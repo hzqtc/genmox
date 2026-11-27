@@ -1,7 +1,7 @@
 #import "AppDelegate.h"
 #import <Cocoa/Cocoa.h>
 
-int main(int argc, const char *argv[]) {
+int main(void) {
   @autoreleasepool {
     NSApplication *application = [NSApplication sharedApplication];
     AppDelegate *appDelegate = [[AppDelegate alloc] init];

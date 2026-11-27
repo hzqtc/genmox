@@ -3,9 +3,10 @@
 @interface Command : NSObject
 
 @property(nonatomic) NSString *name;
-@property(nonatomic) NSArray *args;
+@property(nonatomic) NSArray<NSString *> *args;
 
 - (id)initWithLaunchString:(NSString *)commandString;
+- (id)initWithJSONValue:(id)value;
 - (id)initWithCommand:(NSString *)command
             arguments:(NSArray<NSString *> *)arguments;
 - (NSData *)execute;

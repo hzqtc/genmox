@@ -1,25 +1,23 @@
 #import "monitor.h"
 #import <Cocoa/Cocoa.h>
 
+@interface Monitor ()
+@property(atomic) BOOL isMenuOpen;
+@end
+
 @implementation Monitor {
-  NSTimer *timer;
+  dispatch_queue_t monitorQueue;
+  dispatch_source_t timer;
   NSStatusItem *statusItem;
   NSStatusBarButton *statusBarButton;
   NSMenu *statusMenu;
-  // A map from menu item hash to command
-  NSMutableDictionary *menuCommandMap;
-  // A set of menu items that would trigger a refresh after executing
-  NSMutableSet *refreshingMenuItems;
-  // Command to run when menu is open
+  // Command to run when menu is opened
   Command *menuOpenCommand;
   // Command to run when menu is closed
   Command *menuCloseCommand;
-  // Flag indicate whether the dropdown is currently open
-  bool isMenuOpen;
-  NSRunLoop *monitorRunLoop;
 }
 
-@synthesize command, name, interval, pauseWhenOpen, isActive;
+@synthesize command, name, interval, pauseWhenOpen, isActive, onStop;
 
 - (id)init {
   if (self = [super init]) {
@@ -30,9 +28,6 @@
     statusMenu = [NSMenu new];
     statusItem.menu = statusMenu;
     statusMenu.delegate = self;
-
-    menuCommandMap = [NSMutableDictionary dictionaryWithCapacity:100];
-    refreshingMenuItems = [NSMutableSet setWithCapacity:100];
   }
   return self;
 }
@@ -49,82 +44,80 @@
     if (nameStr && [nameStr length] > 0) {
       self.name = nameStr;
     } else {
-      NSLog(@"Invalid command name: %@", name);
+      NSLog(@"Invalid command name: %@", nameStr);
       return nil;
     }
     if (commandStr && [commandStr length] > 0) {
       self.command = [[Command alloc] initWithCommand:commandStr
                                             arguments:args];
     } else {
-      NSLog(@"[%@] Invalid command path: %@", name, commandStr);
+      NSLog(@"[%@] Invalid command path: %@", self.name, commandStr);
       return nil;
     }
-    if (intervalNum) {
+    if (intervalNum && [intervalNum intValue] > 0) {
       self.interval = [intervalNum intValue];
     } else {
-      NSLog(@"[%@] Invalid command interval: %@", name, intervalNum);
+      NSLog(@"[%@] Invalid command interval: %@", self.name, intervalNum);
       return nil;
     }
     self.pauseWhenOpen = [config[@"pause_when_open"] boolValue];
+
+    NSString *queueLabel =
+        [NSString stringWithFormat:@"com.genmox.monitor.%@", self.name];
+    monitorQueue =
+        dispatch_queue_create([queueLabel UTF8String], DISPATCH_QUEUE_SERIAL);
   }
   return self;
 }
 
 - (void)start {
   NSLog(@"[%@] Starting monitor", self.name);
-  self.isActive = true;
-  if (timer == nil) {
-    timer = [NSTimer timerWithTimeInterval:self.interval
-                                    target:self
-                                  selector:@selector(monitorRoutine)
-                                  userInfo:nil
-                                   repeats:YES];
-  }
-  [NSThread detachNewThreadSelector:@selector(monitorThreadMain)
-                           toTarget:self
-                         withObject:nil];
-}
+  self.isActive = YES;
 
-- (void)monitorThreadMain {
-  @autoreleasepool {
-    NSLog(@"[%@] Starting monitor thread", self.name);
-    monitorRunLoop = [NSRunLoop currentRunLoop];
-    // Add timer to thread run loop, this does not fire the timer immediately
-    [monitorRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
-    [self monitorRoutine];
-    while (self.isActive &&
-           [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
-                                    beforeDate:[NSDate distantFuture]])
-      ;
-    NSLog(@"[%@] Stopping monitor thread", self.name);
-  }
+  dispatch_async(monitorQueue, ^{
+    if (self->timer != nil) {
+      return;
+    }
+    self->timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+                                         self->monitorQueue);
+    uint64_t intervalNs = (uint64_t)self.interval * NSEC_PER_SEC;
+    dispatch_source_set_timer(self->timer, dispatch_time(DISPATCH_TIME_NOW, 0),
+                              intervalNs, NSEC_PER_SEC / 10);
+    __weak Monitor *weakSelf = self;
+    dispatch_source_set_event_handler(self->timer, ^{
+      [weakSelf monitorRoutine];
+    });
+    dispatch_resume(self->timer);
+  });
 }
 
 - (void)stop {
   NSLog(@"[%@] Stopping monitor", self.name);
-  if (monitorRunLoop) {
-    // Schedule this block on the monitor run loop to terminate it.
-    // Otherwise it may not wake up since timer is shut down below.
-    [monitorRunLoop performBlock:^{
-      self.isActive = false;
-    }];
-  } else {
-    self.isActive = false;
+  self.isActive = NO;
+
+  if (monitorQueue) {
+    dispatch_async(monitorQueue, ^{
+      if (self->timer) {
+        dispatch_source_cancel(self->timer);
+        self->timer = nil;
+      }
+    });
   }
-  if (timer) {
-    [timer invalidate];
-    timer = nil;
-  }
+
   dispatch_async(dispatch_get_main_queue(), ^{
-    if (statusItem) {
-      [[NSStatusBar systemStatusBar] removeStatusItem:statusItem];
-      statusItem = nil;
+    if (self->statusItem) {
+      [[NSStatusBar systemStatusBar] removeStatusItem:self->statusItem];
+      self->statusItem = nil;
+      self->statusBarButton = nil;
+    }
+    if (self.onStop) {
+      self.onStop(self);
     }
   });
 }
 
 - (void)updateMonitorAction:(id)sender {
-  [self monitorRoutine];
+  [self refresh];
 }
 
 - (void)quitMonitorAction:(id)sender {
@@ -132,15 +125,26 @@
 }
 
 - (void)refresh {
-  [self monitorRoutine];
+  if (!self.isActive || !monitorQueue) {
+    return;
+  }
+  dispatch_async(monitorQueue, ^{
+    [self monitorRoutine];
+  });
 }
 
 - (void)monitorRoutine {
-  if (isMenuOpen && self.pauseWhenOpen) {
+  if (!self.isActive) {
+    return;
+  }
+  if (self.isMenuOpen && self.pauseWhenOpen) {
     return;
   }
   NSLog(@"[%@] Execute command: %@", self.name, [command description]);
   NSData *commandOutput = [command execute];
+  if (!self.isActive) {
+    return;
+  }
   if (commandOutput) {
     if ([self parseCommandOutputInJSON:commandOutput] != 0) {
       NSLog(@"[%@] Command gives incorrect output.", self.name);
@@ -152,18 +156,26 @@
 
 - (int)parseCommandOutputInJSON:(NSData *)jsonData {
   NSError *e = nil;
-  NSDictionary *jsonObject = [NSJSONSerialization JSONObjectWithData:jsonData
-                                                             options:0
-                                                               error:&e];
-  if (jsonObject == nil) {
+  id parsed = [NSJSONSerialization JSONObjectWithData:jsonData
+                                              options:0
+                                                error:&e];
+  if (![parsed isKindOfClass:[NSDictionary class]]) {
     NSLog(@"[%@] JSON parse error: %@", self.name, e);
     return -1;
   }
+  NSDictionary *jsonObject = (NSDictionary *)parsed;
 
   dispatch_async(dispatch_get_main_queue(), ^{
+    if (!self.isActive || !self->statusBarButton) {
+      return;
+    }
+
     NSString *title = [jsonObject objectForKey:@"text"];
+    if (![title isKindOfClass:[NSString class]]) {
+      title = @"";
+    }
     NSString *textColor = [jsonObject objectForKey:@"textcolor"];
-    if (textColor != nil) {
+    if ([textColor isKindOfClass:[NSString class]] && textColor.length > 0) {
       NSDictionary *attributes = @{
         NSForegroundColorAttributeName : [self colorFromHexString:textColor],
         NSFontAttributeName : [NSFont systemFontOfSize:[NSFont systemFontSize]]
@@ -171,38 +183,42 @@
       NSAttributedString *attributedTitle =
           [[NSAttributedString alloc] initWithString:title
                                           attributes:attributes];
-      statusBarButton.attributedTitle = attributedTitle;
+      self->statusBarButton.attributedTitle = attributedTitle;
     } else {
-      statusBarButton.title = title;
+      self->statusBarButton.title = title;
     }
 
     NSString *imageSymbol = [jsonObject objectForKey:@"imagesymbol"];
     NSString *imagePath = [jsonObject objectForKey:@"image"];
-    NSImage *image;
-    if (imageSymbol != nil) {
+    NSImage *image = nil;
+    if ([imageSymbol isKindOfClass:[NSString class]] &&
+        imageSymbol.length > 0) {
       image = [NSImage imageWithSystemSymbolName:imageSymbol
                         accessibilityDescription:@""];
-    } else if (imagePath != nil) {
+    } else if ([imagePath isKindOfClass:[NSString class]] &&
+               imagePath.length > 0) {
       image = [[NSImage alloc] initWithContentsOfFile:imagePath];
     }
     if (image != nil) {
       image.template = YES;
-      statusBarButton.image = image;
     }
+    self->statusBarButton.image = image;
 
-    statusBarButton.toolTip = [jsonObject objectForKey:@"tooltip"];
+    NSString *tooltip = [jsonObject objectForKey:@"tooltip"];
+    self->statusBarButton.toolTip =
+        [tooltip isKindOfClass:[NSString class]] ? tooltip : nil;
 
-    [statusMenu removeAllItems];
-    [menuCommandMap removeAllObjects];
-    [refreshingMenuItems removeAllObjects];
+    [self->statusMenu removeAllItems];
     NSArray *menuObjs = [jsonObject objectForKey:@"menus"];
-    NSArray<NSMenuItem *> *menuItems = [self getMenuItems:menuObjs];
-    for (NSMenuItem *item in menuItems) {
-      [statusMenu addItem:item];
+    if ([menuObjs isKindOfClass:[NSArray class]]) {
+      NSArray<NSMenuItem *> *menuItems = [self getMenuItems:menuObjs];
+      for (NSMenuItem *item in menuItems) {
+        [self->statusMenu addItem:item];
+      }
     }
 
-    if ([statusMenu numberOfItems] > 0) {
-      [statusMenu addItem:[NSMenuItem separatorItem]];
+    if ([self->statusMenu numberOfItems] > 0) {
+      [self->statusMenu addItem:[NSMenuItem separatorItem]];
     }
     NSMenuItem *updateMenuItem =
         [[NSMenuItem alloc] initWithTitle:@"Refresh"
@@ -214,21 +230,16 @@
                                    action:@selector(quitMonitorAction:)
                             keyEquivalent:@"q"];
     [quitMenuItem setTarget:self];
-    [statusMenu addItem:updateMenuItem];
-    [statusMenu addItem:quitMenuItem];
+    [self->statusMenu addItem:updateMenuItem];
+    [self->statusMenu addItem:quitMenuItem];
 
-    NSString *menuOpen = [jsonObject objectForKey:@"menuopen"];
-    if (menuOpen != nil) {
-      menuOpenCommand = [[Command alloc] initWithLaunchString:menuOpen];
-    } else {
-      menuOpenCommand = nil;
-    }
-    NSString *menuClose = [jsonObject objectForKey:@"menuclose"];
-    if (menuClose != nil) {
-      menuCloseCommand = [[Command alloc] initWithLaunchString:menuClose];
-    } else {
-      menuCloseCommand = nil;
-    }
+    id menuOpen = [jsonObject objectForKey:@"menuopen"];
+    self->menuOpenCommand =
+        menuOpen ? [[Command alloc] initWithJSONValue:menuOpen] : nil;
+
+    id menuClose = [jsonObject objectForKey:@"menuclose"];
+    self->menuCloseCommand =
+        menuClose ? [[Command alloc] initWithJSONValue:menuClose] : nil;
   });
 
   return 0;
@@ -236,29 +247,41 @@
 
 - (NSArray<NSMenuItem *> *)getMenuItems:(NSArray *)menuObjs {
   NSMutableArray<NSMenuItem *> *menuItems = [NSMutableArray array];
-  for (NSDictionary *menuObj in menuObjs) {
+  for (id itemObj in menuObjs) {
+    if (![itemObj isKindOfClass:[NSDictionary class]]) {
+      continue;
+    }
+    NSDictionary *menuObj = (NSDictionary *)itemObj;
     NSString *menuItemTitle = [menuObj objectForKey:@"text"];
     NSString *menuItemTitleColor = [menuObj objectForKey:@"textcolor"];
     NSString *menuItemImageColor = [menuObj objectForKey:@"imagecolor"];
     NSString *menuItemSubtitle = [menuObj objectForKey:@"subtext"];
     NSString *menuItemBadge = [menuObj objectForKey:@"badge"];
-    NSString *menuItemCommand = [menuObj objectForKey:@"click"];
+    id menuItemCommandValue = [menuObj objectForKey:@"click"];
     NSString *menuItemKeyboard = [menuObj objectForKey:@"keyboard"];
-    NSString *menuItemChecked = [menuObj objectForKey:@"checked"];
+    id menuItemChecked = [menuObj objectForKey:@"checked"];
     BOOL menuItemRefresh = [[menuObj objectForKey:@"refresh"] boolValue];
     NSArray *submenuObjs = [menuObj objectForKey:@"submenus"];
     BOOL isSectionHeader = [[menuObj objectForKey:@"sectionheader"] boolValue];
 
-    NSMenuItem *menuItem;
-    if ([menuItemTitle isEqualToString:@"-"]) {
+    NSMenuItem *menuItem = nil;
+    if ([menuItemTitle isKindOfClass:[NSString class]] &&
+        [menuItemTitle isEqualToString:@"-"]) {
       menuItem = [NSMenuItem separatorItem];
-    } else if (isSectionHeader) {
+    } else if (isSectionHeader &&
+               [menuItemTitle isKindOfClass:[NSString class]] &&
+               menuItemTitle.length > 0) {
       menuItem = [NSMenuItem sectionHeaderWithTitle:menuItemTitle];
-    } else if (menuItemTitle && [menuItemTitle length] > 0) {
+    } else if ([menuItemTitle isKindOfClass:[NSString class]] &&
+               menuItemTitle.length > 0) {
+      NSString *keyEq =
+          [menuItemKeyboard isKindOfClass:[NSString class]] ? menuItemKeyboard
+                                                            : @"";
       menuItem = [[NSMenuItem alloc] initWithTitle:menuItemTitle
                                             action:nil
-                                     keyEquivalent:menuItemKeyboard ?: @""];
-      if (menuItemTitleColor != nil) {
+                                     keyEquivalent:keyEq];
+      if ([menuItemTitleColor isKindOfClass:[NSString class]] &&
+          menuItemTitleColor.length > 0) {
         NSDictionary *attributes = @{
           NSForegroundColorAttributeName :
               [self colorFromHexString:menuItemTitleColor],
@@ -270,43 +293,54 @@
                                             attributes:attributes];
         menuItem.attributedTitle = attributedTitle;
       }
-      if (menuItemImageColor != nil) {
+      if ([menuItemImageColor isKindOfClass:[NSString class]] &&
+          menuItemImageColor.length > 0) {
         NSSize size = NSMakeSize(16, 16);
         NSColor *color = [self colorFromHexString:menuItemImageColor];
-        CGFloat cornerRadius = 4.0; // Adjust as needed
-        NSImage *image = [[NSImage alloc] initWithSize:size];
-        [image lockFocus];
-        [color setFill];
-        NSBezierPath *path = [NSBezierPath
-            bezierPathWithRoundedRect:NSMakeRect(0, 0, size.width, size.height)
-                              xRadius:cornerRadius
-                              yRadius:cornerRadius];
-        [path fill];
-        [image unlockFocus];
-        menuItem.image = image;
+        CGFloat cornerRadius = 4.0;
+        menuItem.image =
+            [NSImage imageWithSize:size
+                           flipped:NO
+                    drawingHandler:^BOOL(NSRect dstRect) {
+                      [color setFill];
+                      NSBezierPath *path =
+                          [NSBezierPath bezierPathWithRoundedRect:dstRect
+                                                          xRadius:cornerRadius
+                                                          yRadius:cornerRadius];
+                      [path fill];
+                      return YES;
+                    }];
       }
-      if (menuItemSubtitle != nil) {
+      if ([menuItemSubtitle isKindOfClass:[NSString class]] &&
+          menuItemSubtitle.length > 0) {
         menuItem.subtitle = menuItemSubtitle;
       }
-      if (menuItemBadge != nil) {
+      if ([menuItemBadge isKindOfClass:[NSString class]] &&
+          menuItemBadge.length > 0) {
         menuItem.badge = [[NSMenuItemBadge alloc] initWithString:menuItemBadge];
       }
-      if (menuItemCommand && [menuItemCommand length] > 0) {
+
+      Command *menuCommand =
+          [[Command alloc] initWithJSONValue:menuItemCommandValue];
+      if (menuCommand) {
         menuItem.target = self;
         menuItem.action = @selector(menuAction:);
-        NSNumber *key = [NSNumber numberWithUnsignedInt:[menuItem hash]];
-        [menuCommandMap setObject:menuItemCommand forKey:key];
-        if (menuItemRefresh) {
-          [refreshingMenuItems addObject:key];
-        }
+        menuItem.representedObject = @{
+          @"command" : menuCommand,
+          @"refresh" : @(menuItemRefresh),
+        };
       }
 
-      if (menuItemChecked &&
-          [menuItemChecked caseInsensitiveCompare:@"true"] == NSOrderedSame) {
+      if (([menuItemChecked isKindOfClass:[NSString class]] &&
+           [(NSString *)menuItemChecked caseInsensitiveCompare:@"true"] ==
+               NSOrderedSame) ||
+          ([menuItemChecked isKindOfClass:[NSNumber class]] &&
+           [menuItemChecked boolValue])) {
         menuItem.state = NSControlStateValueOn;
       }
 
-      if (submenuObjs && submenuObjs.count > 0) {
+      if ([submenuObjs isKindOfClass:[NSArray class]] &&
+          submenuObjs.count > 0) {
         NSMenu *submenu = [NSMenu new];
         NSArray<NSMenuItem *> *submenuItems = [self getMenuItems:submenuObjs];
         for (NSMenuItem *item in submenuItems) {
@@ -324,18 +358,25 @@
 }
 
 - (void)menuAction:(id)sender {
-  NSNumber *key = [NSNumber numberWithUnsignedInt:[sender hash]];
-  Command *menuCommand =
-      [[Command alloc] initWithLaunchString:[menuCommandMap objectForKey:key]];
-  [menuCommand execute];
-  if ([refreshingMenuItems containsObject:key]) {
-    NSLog(@"[%@] Refreshing after executing command", self.name);
-    [self monitorRoutine];
+  if (![sender isKindOfClass:[NSMenuItem class]]) {
+    return;
   }
+  NSDictionary *meta = ((NSMenuItem *)sender).representedObject;
+  Command *menuCommand = meta[@"command"];
+  BOOL shouldRefresh = [meta[@"refresh"] boolValue];
+  if (!menuCommand || !monitorQueue) {
+    return;
+  }
+  dispatch_async(monitorQueue, ^{
+    [menuCommand execute];
+    if (shouldRefresh) {
+      NSLog(@"[%@] Refreshing after executing command", self.name);
+      [self monitorRoutine];
+    }
+  });
 }
 
 - (NSColor *)colorFromHexString:(NSString *)hexString {
-  // Trim space and remove # if it exists
   NSString *colorString = [hexString
       stringByTrimmingCharactersInSet:[NSCharacterSet
                                           whitespaceAndNewlineCharacterSet]];
@@ -343,50 +384,58 @@
     colorString = [colorString substringFromIndex:1];
   }
 
-  if ([colorString length] == 0) {
+  if (colorString.length == 0) {
     return [NSColor labelColor];
-  } else if ([colorString length] != 6) {
-    NSLog(@"[%@] Invalid text color: %@", self.name, colorString);
+  } else if (colorString.length != 6 && colorString.length != 8) {
+    NSLog(@"[%@] Invalid hex color: %@", self.name, colorString);
     return [NSColor labelColor];
   }
 
-  unsigned int r, g, b;
-  NSScanner *scanner;
-  scanner = [NSScanner
-      scannerWithString:[colorString substringWithRange:NSMakeRange(0, 2)]];
-  [scanner scanHexInt:&r];
-  scanner = [NSScanner
-      scannerWithString:[colorString substringWithRange:NSMakeRange(2, 2)]];
-  [scanner scanHexInt:&g];
-  scanner = [NSScanner
-      scannerWithString:[colorString substringWithRange:NSMakeRange(4, 2)]];
-  [scanner scanHexInt:&b];
+  unsigned int r = 0, g = 0, b = 0, a = 255;
+  [[NSScanner scannerWithString:[colorString substringWithRange:NSMakeRange(0, 2)]]
+      scanHexInt:&r];
+  [[NSScanner scannerWithString:[colorString substringWithRange:NSMakeRange(2, 2)]]
+      scanHexInt:&g];
+  [[NSScanner scannerWithString:[colorString substringWithRange:NSMakeRange(4, 2)]]
+      scanHexInt:&b];
+  if (colorString.length == 8) {
+    [[NSScanner
+        scannerWithString:[colorString substringWithRange:NSMakeRange(6, 2)]]
+        scanHexInt:&a];
+  }
 
   return [NSColor colorWithCalibratedRed:(r / 255.0)
                                    green:(g / 255.0)
                                     blue:(b / 255.0)
-                                   alpha:1.0];
+                                   alpha:(a / 255.0)];
 }
 
 - (void)menuWillOpen:(NSMenu *)menu {
-  isMenuOpen = true;
-  if (menuOpenCommand != nil) {
-    NSLog(@"[%@] Executing menu open command: %@", self.name,
-          [menuOpenCommand description]);
-    [menuOpenCommand execute];
-    [self refresh];
+  self.isMenuOpen = YES;
+  Command *cmd = menuOpenCommand;
+  if (cmd && monitorQueue) {
+    dispatch_async(monitorQueue, ^{
+      NSLog(@"[%@] Executing menu open command: %@", self.name,
+            [cmd description]);
+      [cmd execute];
+      [self monitorRoutine];
+    });
   }
 }
 
 - (void)menuDidClose:(NSMenu *)menu {
-  isMenuOpen = false;
-  if (menuCloseCommand != nil) {
-    NSLog(@"[%@] Executing menu close command: %@", self.name,
-          [menuCloseCommand description]);
-    [menuCloseCommand execute];
-    [self refresh];
+  self.isMenuOpen = NO;
+  Command *cmd = menuCloseCommand;
+  if (cmd && monitorQueue) {
+    dispatch_async(monitorQueue, ^{
+      NSLog(@"[%@] Executing menu close command: %@", self.name,
+            [cmd description]);
+      [cmd execute];
+      [self monitorRoutine];
+    });
   }
 }
+
 @end
 
 /* vim: set ft=objc: */

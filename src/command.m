@@ -4,9 +4,54 @@
 
 @synthesize name, args;
 
++ (NSArray<NSString *> *)parseLaunchString:(NSString *)launchString {
+  NSMutableArray<NSString *> *tokens = [NSMutableArray array];
+  NSMutableString *current = [NSMutableString string];
+  BOOL inSingleQuote = NO;
+  BOOL inDoubleQuote = NO;
+  BOOL escaping = NO;
+  BOOL hasToken = NO;
+
+  for (NSUInteger i = 0; i < launchString.length; i++) {
+    unichar c = [launchString characterAtIndex:i];
+    if (escaping) {
+      [current appendFormat:@"%C", c];
+      escaping = NO;
+      hasToken = YES;
+    } else if (c == '\\' && !inSingleQuote) {
+      escaping = YES;
+      hasToken = YES;
+    } else if (c == '\'' && !inDoubleQuote) {
+      inSingleQuote = !inSingleQuote;
+      hasToken = YES;
+    } else if (c == '"' && !inSingleQuote) {
+      inDoubleQuote = !inDoubleQuote;
+      hasToken = YES;
+    } else if ([[NSCharacterSet whitespaceAndNewlineCharacterSet]
+                   characterIsMember:c] &&
+               !inSingleQuote && !inDoubleQuote) {
+      if (hasToken) {
+        [tokens addObject:[current copy]];
+        [current setString:@""];
+        hasToken = NO;
+      }
+    } else {
+      [current appendFormat:@"%C", c];
+      hasToken = YES;
+    }
+  }
+  if (hasToken) {
+    [tokens addObject:[current copy]];
+  }
+  return tokens;
+}
+
 - (id)initWithLaunchString:(NSString *)launchString {
-  NSArray<NSString *> *components =
-      [launchString componentsSeparatedByString:@" "];
+  if (![launchString isKindOfClass:[NSString class]] ||
+      launchString.length == 0) {
+    return nil;
+  }
+  NSArray<NSString *> *components = [Command parseLaunchString:launchString];
   if (components.count == 0) {
     return nil;
   }
@@ -18,6 +63,26 @@
           : @[];
 
   return [self initWithCommand:command arguments:arguments];
+}
+
+- (id)initWithJSONValue:(id)value {
+  if ([value isKindOfClass:[NSString class]]) {
+    return [self initWithLaunchString:(NSString *)value];
+  }
+  if ([value isKindOfClass:[NSArray class]]) {
+    NSArray *arr = (NSArray *)value;
+    if (arr.count == 0 || ![arr[0] isKindOfClass:[NSString class]]) {
+      return nil;
+    }
+    NSMutableArray<NSString *> *arguments = [NSMutableArray array];
+    for (NSUInteger i = 1; i < arr.count; i++) {
+      if ([arr[i] isKindOfClass:[NSString class]]) {
+        [arguments addObject:arr[i]];
+      }
+    }
+    return [self initWithCommand:arr[0] arguments:arguments];
+  }
+  return nil;
 }
 
 - (id)initWithCommand:(NSString *)command
@@ -33,7 +98,7 @@
 }
 
 - (NSData *)execute {
-  if (name == nil) {
+  if (name == nil || name.length == 0) {
     return nil;
   }
 
@@ -66,19 +131,31 @@
     return nil;
   }
 
-  // Close the write ends of the pipes in the parent process. This is crucial.
-  // If we don't, readDataToEndOfFile will block forever because the pipe
-  // will still have one writer open (the parent process itself).
+  // Close the write ends of the pipes in the parent process so EOF is delivered
+  // once the child exits.
   [outputWriteHandle closeFile];
   [errorWriteHandle closeFile];
 
+  // Drain stderr concurrently to avoid pipe buffer deadlocks when a child
+  // writes extensively to both stdout and stderr.
+  __block NSData *errorData = nil;
+  dispatch_group_t group = dispatch_group_create();
+  dispatch_group_async(
+      group, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        errorData = [errorReadHandle readDataToEndOfFile];
+        [errorReadHandle closeFile];
+      });
+
   NSData *outputData = [outputReadHandle readDataToEndOfFile];
-  NSData *errorData = [errorReadHandle readDataToEndOfFile];
-
-  // Explicitly close the read handles to avoid file descriptor leaks.
   [outputReadHandle closeFile];
-  [errorReadHandle closeFile];
 
+  dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+  [task waitUntilExit];
+
+  if ([task terminationStatus] != 0) {
+    NSLog(@"Command '%@' exited with status %d", self,
+          [task terminationStatus]);
+  }
   if ([errorData length] > 0) {
     NSString *errorString =
         [[NSString alloc] initWithData:errorData encoding:NSUTF8StringEncoding];

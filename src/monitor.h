@@ -7,8 +7,9 @@
 @property(nonatomic) NSString *name;
 @property(nonatomic) Command *command;
 @property(nonatomic) int interval;
-@property(nonatomic) bool pauseWhenOpen;
-@property(nonatomic) bool isActive;
+@property(nonatomic) BOOL pauseWhenOpen;
+@property(atomic) BOOL isActive;
+@property(nonatomic, copy) void (^onStop)(Monitor *monitor);
 
 - (id)initWithConfig:(NSDictionary *)config;
 

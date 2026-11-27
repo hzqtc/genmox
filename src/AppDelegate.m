@@ -1,6 +1,5 @@
 #import "AppDelegate.h"
 #import "ConfigLoader.h"
-#import "command.h"
 #import "monitor.h"
 
 @implementation AppDelegate {
@@ -32,7 +31,7 @@
   }
 
   // Check for --config-file or -f command line flag
-  for (int i = 0; i < [processArgs count]; i++) {
+  for (NSUInteger i = 0; i < [processArgs count]; i++) {
     NSString *arg = [processArgs objectAtIndex:i];
     if ([arg isEqualToString:@"--config-file"] || [arg isEqualToString:@"-f"]) {
       if (i + 1 < [processArgs count]) {
@@ -73,9 +72,16 @@
 }
 
 - (void)startMonitors:(NSArray *)monitorConfigs {
+  __weak AppDelegate *weakSelf = self;
   for (NSDictionary *config in monitorConfigs) {
     Monitor *monitor = [[Monitor alloc] initWithConfig:config];
     if (monitor) {
+      monitor.onStop = ^(Monitor *stoppedMonitor) {
+        AppDelegate *strongSelf = weakSelf;
+        if (strongSelf) {
+          [strongSelf->monitors removeObject:stoppedMonitor];
+        }
+      };
       [monitors addObject:monitor];
       [monitor start];
     }
