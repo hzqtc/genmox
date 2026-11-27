@@ -1,94 +1,103 @@
 #!/usr/bin/env bash
 
-brew="/opt/homebrew/bin/brew"
-brew_upgrade="$(dirname $0)/brew-upgrade.as"
-brew_cleanup="$(dirname $0)/brew-cleanup.as"
-parallel="/opt/homebrew/bin/parallel"
-notifier="/opt/homebrew/bin/terminal-notifier"
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
-if test ! -x "$brew"; then
-  echo '
-  {
-    "imagesymbol": "exclamationmark.triangle",
-    "text": "Error brew not found"
-  }'
+brew=$(command -v brew || true)
+parallel=$(command -v parallel || true)
+notifier=$(command -v terminal-notifier || true)
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+brew_upgrade="$script_dir/brew-upgrade.as"
+brew_cleanup="$script_dir/brew-cleanup.as"
+
+if [[ -z "$brew" ]]; then
+  echo '{"imagesymbol":"exclamationmark.triangle","text":"Error brew not found"}'
   exit 1
 fi
 
-if test ! -x "$parallel"; then
-  echo '
-  {
-    "imagesymbol": "exclamationmark.triangle",
-    "text": "Error parallel not found"
-  }'
+if [[ -z "$parallel" ]]; then
+  echo '{"imagesymbol":"exclamationmark.triangle","text":"Error parallel not found"}'
+  exit 1
+fi
+
+if ! command -v jq &>/dev/null; then
+  echo '{"imagesymbol":"exclamationmark.triangle","text":"Error jq not found"}'
   exit 1
 fi
 
 # Update brew and check for outdated packages
-$brew update >/dev/null 2>&1
-pkgs=$($brew outdated --quiet)
+"$brew" update >/dev/null 2>&1
+pkgs=$("$brew" outdated --quiet)
 
 if [[ -z "$pkgs" ]]; then
-  echo '
-  {
-    "imagesymbol": "circle",
-    "text": "",
-    "menus": [{"text": "Up to date"}, {"text": "Clean up", "click": "'$brew_cleanup'"}]
-  }'
+  jq -n \
+    --arg cleanup "$brew_cleanup" \
+    '{
+      imagesymbol: "circle",
+      text: "",
+      menus: [
+        {text: "Up to date"},
+        {text: "Clean up", click: $cleanup}
+      ]
+    }'
   exit 0
 fi
 
 get_pkg_menuitem() {
   local name="$1"
-  local brew_info=$($brew info --json=v2 $name)
-  local formulae=$(echo $brew_info | jq -r '.formulae[0]')
-  local cask=$(echo $brew_info | jq -r '.casks[0]')
-  if [[ $formulae != 'null' ]]; then
-    local desc=$(echo $formulae | jq -r '.desc')
-    local url=$(echo $formulae | jq -r '.homepage')
-    local current_version=$(echo $formulae | jq -r '.installed[0].version')
-    local new_version=$(echo $formulae | jq -r '.versions.stable')
-    local new_revision=$(echo $formulae | jq -r '.revision')
-    if (("$new_revision" > 0)); then
+  local brew_info
+  brew_info=$("$brew" info --json=v2 "$name")
+  local formulae
+  formulae=$(echo "$brew_info" | jq -c '.formulae[0]')
+  local cask
+  cask=$(echo "$brew_info" | jq -c '.casks[0]')
+
+  local desc="" url="" current_version="" new_version=""
+  if [[ "$formulae" != "null" ]]; then
+    desc=$(echo "$formulae" | jq -r '.desc // ""')
+    url=$(echo "$formulae" | jq -r '.homepage // ""')
+    current_version=$(echo "$formulae" | jq -r '.installed[0].version // ""')
+    new_version=$(echo "$formulae" | jq -r '.versions.stable // ""')
+    local new_revision
+    new_revision=$(echo "$formulae" | jq -r '.revision // 0')
+    if ((new_revision > 0)); then
       new_version+="_$new_revision"
     fi
-  elif [[ $cask != 'null' ]]; then
-    local desc=$(echo $cask | jq -r '.desc')
-    local url=$(echo $cask | jq -r '.homepage')
-    local current_version=$(echo $cask | jq -r '.installed')
-    local new_version=$(echo $cask | jq -r '.version')
+  elif [[ "$cask" != "null" ]]; then
+    desc=$(echo "$cask" | jq -r '.desc // ""')
+    url=$(echo "$cask" | jq -r '.homepage // ""')
+    current_version=$(echo "$cask" | jq -r '.installed // ""')
+    new_version=$(echo "$cask" | jq -r '.version // ""')
   fi
-  echo '{
-    "text": "'$name'",
-    "subtext": "'$desc'",
-    "badge": "'$current_version' → '$new_version'",
-    "click": "/usr/bin/open '$url'"
-  },'
+
+  jq -n -c \
+    --arg name "$name" \
+    --arg desc "$desc" \
+    --arg badge "$current_version → $new_version" \
+    --arg url "$url" \
+    '{text: $name, subtext: $desc, badge: $badge}
+      + (if $url != "" then {click: ["/usr/bin/open", $url]} else {} end)'
 }
 
-# Export for visibility to parallel
+export SHELL=/bin/bash
 export brew
 export -f get_pkg_menuitem
 
-pkg_menuitems=$(echo "$pkgs" | $parallel -k get_pkg_menuitem)
-menuitems='
-{
-  "click": "'$brew_upgrade'",
-  "text": "Upgrade all",
-  "refresh": true
-}, {
-  "text": "-"
-},'$pkg_menuitems
+pkg_menuitems=$(echo "$pkgs" | "$parallel" -k get_pkg_menuitem | jq -s '.')
 
-echo '
-{
-  "imagesymbol": "circle.fill",
-  "text": "",
-  "menus": ['$menuitems']
-}'
+jq -n \
+  --arg upgrade "$brew_upgrade" \
+  --argjson pkg_menus "$pkg_menuitems" \
+  '{
+    imagesymbol: "circle.fill",
+    text: "",
+    menus: ([
+      {click: $upgrade, text: "Upgrade all", refresh: true},
+      {text: "-"}
+    ] + $pkg_menus)
+  }'
 
-if test -x "$notifier"; then
-  $notifier \
+if [[ -n "$notifier" ]]; then
+  "$notifier" \
     -group "homebrew-outdated-pkgs" \
     -title "Newer formula available" \
     -message "$pkgs" \

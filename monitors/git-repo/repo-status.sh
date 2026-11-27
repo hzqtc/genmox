@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 
-export parallel="/opt/homebrew/bin/parallel"
-export tokei="/opt/homebrew/bin/tokei"
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
+export parallel="parallel"
+export tokei="tokei"
 
 for cmd in git jq "$parallel" "$tokei"; do
   if ! command -v "$cmd" &>/dev/null; then
@@ -158,12 +160,13 @@ repo_status() {
     '{text: $text, click: $click, badge: $badge, subtext: $subtext, imagecolor: $color, last_commit: $last_commit}'
 }
 
+export SHELL=/bin/bash
 export -f repo_status
 export -f format_duration
 
 # --- Find Git directories and process in parallel ---
 if [ -z "$1" ]; then
-  echo "Usage: repo-statis.sh /path/to/repos/parent/dir"
+  echo "Usage: repo-status.sh /path/to/repos/parent/dir"
   exit 1
 fi
 DIR="$1"

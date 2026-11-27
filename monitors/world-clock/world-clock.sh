@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
 time_zones=("$@")
 if [ ${#time_zones[@]} -eq 0 ]; then
   echo '{"text": "No timezones specified"}'
@@ -18,7 +20,7 @@ date_in_zone() {
 
 city_name() {
   local timezone=$1
-  echo ${timezone#*/} | tr _ ' '
+  echo "${timezone#*/}" | tr _ ' '
 }
 
 # "5:34:50 AM" => "5:34AM"
@@ -47,6 +49,7 @@ now_epoch() {
 # Format timezone into menu items in JSON
 menu_item_for_zone() {
   local timezone=$1
+  local time date city geocoding_response lat lng sun_response sunrise sunset utc_offset
   time=$(time_in_zone "$timezone")
   date=$(date_in_zone "$timezone")
   city=$(city_name "$timezone")
@@ -56,25 +59,24 @@ menu_item_for_zone() {
   lng=$(echo "$geocoding_response" | jq -r '.[0].lon')
 
   sun_response=$(curl -s "https://api.sunrisesunset.io/json?lat=$lat&lng=$lng")
-  sunrise=$(echo $sun_response | jq -r '.results.sunrise')
-  sunset=$(echo $sun_response | jq -r '.results.sunset')
-  utc_offset=$(echo $sun_response | jq -r '.results.utc_offset')
+  sunrise=$(echo "$sun_response" | jq -r '.results.sunrise')
+  sunset=$(echo "$sun_response" | jq -r '.results.sunset')
+  utc_offset=$(echo "$sun_response" | jq -r '.results.utc_offset')
 
+  local sunrise_fmt sunset_fmt sunrise_sec sunset_sec sunlight_secs sunlight_hours sunlight_mins subtext
   sunrise_fmt=$(format_time "$sunrise")
   sunset_fmt=$(format_time "$sunset")
 
-  # Convert to seconds since epoch
   sunrise_sec=$(to_epoch "$timezone" "$sunrise")
   sunset_sec=$(to_epoch "$timezone" "$sunset")
-  # Sunlight duration in seconds
   sunlight_secs=$((sunset_sec - sunrise_sec))
   sunlight_hours=$((sunlight_secs / 3600))
   sunlight_mins=$(((sunlight_secs % 3600) / 60))
   subtext="Sun: ↑$sunrise_fmt ↓$sunset_fmt (${sunlight_hours}h${sunlight_mins}m)"
 
+  local utc_offset_hours utc_offset_mins badge now_sec daynight
   utc_offset_hours=$((utc_offset / 60))
   utc_offset_mins=$((utc_offset % 60))
-  badge="${utc_offset_hours}h"
   if ((utc_offset < 0)); then
     badge="${utc_offset_hours}h"
   else
@@ -93,32 +95,40 @@ menu_item_for_zone() {
     badge+=" 🌙 $date"
   fi
 
-  echo '
-    {
-        "click": "/usr/bin/open https://time.is/'${city// /_}'",
-        "text": "'$time' '$city'",
-        "subtext": "'$subtext'",
-        "badge": "'$badge'",
-        "daynight": "'$daynight'"
+  jq -n -c \
+    --arg url "https://time.is/${city// /_}" \
+    --arg text "$time $city" \
+    --arg subtext "$subtext" \
+    --arg badge "$badge" \
+    --arg daynight "$daynight" \
+    '{
+      click: ["/usr/bin/open", $url],
+      text: $text,
+      subtext: $subtext,
+      badge: $badge,
+      daynight: $daynight
     }'
 }
 
+export SHELL=/bin/bash
 export -f menu_item_for_zone time_in_zone date_in_zone city_name format_time to_epoch now_epoch
-menu_item_jsons=$(/opt/homebrew/bin/parallel -k menu_item_for_zone ::: "${time_zones[@]}")
+menu_item_jsons=$(parallel -k menu_item_for_zone ::: "${time_zones[@]}")
 
 # Convert to json array
 menu_items=$(printf "%s\n" "${menu_item_jsons[@]}" | jq -s '.')
 
-first_item_text=$(echo $menu_items | jq -r ".[0].text")
-first_item_daynight=$(echo $menu_items | jq -r ".[0].daynight")
-if [ "$first_item_daynight" == "day" ]; then
+first_item_text=$(echo "$menu_items" | jq -r '.[0].text // ""')
+first_item_daynight=$(echo "$menu_items" | jq -r '.[0].daynight // ""')
+if [[ "$first_item_daynight" == "day" ]]; then
   image_symbol="sun.max"
-elif [ "$first_item_daynight" == "night" ]; then
+elif [[ "$first_item_daynight" == "night" ]]; then
   image_symbol="moon"
+else
+  image_symbol="clock"
 fi
-echo '
-  {
-    "imagesymbol": "'$image_symbol'",
-    "menus": '$menu_items',
-    "text": "'$first_item_text'"
-  }'
+
+jq -n \
+  --arg imagesymbol "$image_symbol" \
+  --arg text "$first_item_text" \
+  --argjson menus "$menu_items" \
+  '{imagesymbol: $imagesymbol, menus: $menus, text: $text}'

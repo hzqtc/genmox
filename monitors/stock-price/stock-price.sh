@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
 # This script depends on https://jqlang.org/ and https://www.gnu.org/software/parallel/
 
 # Get a free key on https://finnhub.io/
@@ -65,6 +67,7 @@ quote_menu_item() {
 }
 
 # Export for parallel to use
+export SHELL=/bin/bash
 export -f stock_quote
 export API_KEY
 
@@ -72,7 +75,7 @@ export API_KEY
 quote_jsons=()
 while IFS= read -r line; do
   quote_jsons+=("$line")
-done < <(/opt/homebrew/bin/parallel -k stock_quote ::: "${symbols[@]}")
+done < <(parallel -k stock_quote ::: "${symbols[@]}")
 
 menu_item_json=()
 for quote_json in "${quote_jsons[@]}"; do
