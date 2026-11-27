@@ -298,18 +298,42 @@
         NSSize size = NSMakeSize(16, 16);
         NSColor *color = [self colorFromHexString:menuItemImageColor];
         CGFloat cornerRadius = 4.0;
-        menuItem.image =
-            [NSImage imageWithSize:size
-                           flipped:NO
-                    drawingHandler:^BOOL(NSRect dstRect) {
-                      [color setFill];
-                      NSBezierPath *path =
-                          [NSBezierPath bezierPathWithRoundedRect:dstRect
-                                                          xRadius:cornerRadius
-                                                          yRadius:cornerRadius];
-                      [path fill];
-                      return YES;
-                    }];
+        CGFloat scale = [[NSScreen mainScreen] backingScaleFactor];
+        if (scale < 1.0) {
+          scale = 2.0;
+        }
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
+            initWithBitmapDataPlanes:NULL
+                          pixelsWide:(NSInteger)(size.width * scale)
+                          pixelsHigh:(NSInteger)(size.height * scale)
+                       bitsPerSample:8
+                     samplesPerPixel:4
+                            hasAlpha:YES
+                            isPlanar:NO
+                      colorSpaceName:NSDeviceRGBColorSpace
+                         bytesPerRow:0
+                        bitsPerPixel:0];
+        rep.size = size;
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext
+            setCurrentContext:
+                [NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+        [color setFill];
+        NSBezierPath *path =
+            [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, size.width,
+                                                               size.height)
+                                            xRadius:cornerRadius
+                                            yRadius:cornerRadius];
+        [path fill];
+        [NSGraphicsContext restoreGraphicsState];
+        NSImage *image = [[NSImage alloc] initWithSize:size];
+        [image addRepresentation:rep];
+        menuItem.image = image;
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+        if (@available(macOS 27.0, *)) {
+          menuItem.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
+        }
+#endif
       }
       if ([menuItemSubtitle isKindOfClass:[NSString class]] &&
           menuItemSubtitle.length > 0) {

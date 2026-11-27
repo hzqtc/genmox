@@ -91,8 +91,6 @@
   if (self) {
     self.name = command;
     self.args = arguments ?: @[];
-    NSLog(@"Init command: %@ %@", self.name,
-          [self.args componentsJoinedByString:@" "]);
   }
   return self;
 }
