@@ -5,6 +5,17 @@
     "interval": 1800
   },
   {
+    "name": "Chinese calendar",
+    "command": "/opt/homebrew/bin/uv",
+    "args": [
+      "--directory",
+      "/path/to/monitors/chinese-calendar",
+      "run",
+      "main.py"
+    ],
+    "interval": 300
+  },
+  {
     "name": "Clipboard color strings",
     "command": "/path/to/monitors/clipboard-color/clip_color.py",
     "interval": 1
@@ -18,12 +29,8 @@
   {
     "name": "Now playing",
     "command": "/path/to/monitors/now-playing/mpd-monitor.sh",
-    "interval": 1
-  },
-  {
-    "name": "Shipping status",
-    "command": "/path/to/monitors/shipping/shipping-status.sh",
-    "interval": 1800
+    "interval": 1,
+    "pause_when_open": true
   },
   {
     "name": "Stock prices",

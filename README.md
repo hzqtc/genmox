@@ -1,114 +1,109 @@
 # GenMoX
 
-GenMoX is a general monitor for MAC OS X. The Mac menubar is a perfect location
-to place widgets such as "weather info" and "now playing". There are lots of
-special apps for menubar to monitor a specified kind of infomation. Here, I
-present you a more generic and powerful widget: GenMoX.
+GenMoX is a general menu bar monitor for macOS. Instead of running separate menu bar apps for each widget, GenMoX runs configurable scripts on a schedule and renders their JSON output directly in the macOS menu bar.
 
-## How it works
-
-When a GenMoX instance is started, it's told to execute a program every few
-seconds. Both program and interval are configurable through command line
-arguments. For example:
+## Build & Install
 
 ```bash
-genmox 1800 "weather-monitor-helper.py shanghai"
+make -C src install
 ```
 
-The first argument is monitor interval in seconds. The second argument is the
-program to be monitored. So this launch string means: run
-`weather-monitor-helper.py shanghai` every half an hour (1800 seconds).
+This builds `genmox` and installs it to `~/.local/bin/genmox`.
 
-**Notice:
-the program to be monitored should be put in quotes together with its
-arguments.**
+## Configuration
 
-The program to be monitored can be written in any language as long as its output
-is a JSON string in the following format:
+By default, GenMoX reads `~/.config/genmox.json`. You can also pass a custom path with `-f` / `--config-file`:
 
-```javascript
+```bash
+genmox -f /path/to/genmox.json
+```
+
+The configuration file is a JSON array of monitor definitions (see [sample-genmox.json](sample-genmox.json)):
+
+```json
+[
+  {
+    "name": "World clock",
+    "command": "/path/to/monitors/world-clock/world-clock.sh",
+    "args": ["Asia/Shanghai", "America/New_York", "Europe/Zurich"],
+    "interval": 30,
+    "pause_when_open": false
+  }
+]
+```
+
+To launch GenMoX on login, edit the binary path in [hzqtc.genmox.plist](hzqtc.genmox.plist) and copy it to `~/Library/LaunchAgents/`.
+
+## Monitor Output Format
+
+Each monitor script can be written in any language as long as it prints a JSON object to stdout:
+
+```json
 {
-    "image": "/path/to/normal/image.png",
-    "altimage": "/path/to/alternate/image/when/highlighted.png",
-    "menus": [
+  "text": "Status Text",
+  "textcolor": "#66CC99",
+  "imagesymbol": "network",
+  "image": "/path/to/icon.png",
+  "tooltip": "Hover tooltip",
+  "menuopen": "/path/to/on-open.sh",
+  "menuclose": "/path/to/on-close.sh",
+  "menus": [
+    {
+      "text": "Section",
+      "sectionheader": true
+    },
+    {
+      "text": "Status Item",
+      "subtext": "Secondary line",
+      "badge": "Online",
+      "textcolor": "#FFFFFF",
+      "imagecolor": "#66CC99",
+      "checked": true
+    },
+    {
+      "text": "-"
+    },
+    {
+      "text": "Run Action",
+      "click": "/bin/sleep 5",
+      "keyboard": "s",
+      "refresh": true
+    },
+    {
+      "text": "Nested",
+      "submenus": [
         {
-            "click": "",    // empty click command causes menu item disabled
-            "text": "Disabled Menu Text",
-            "keyboard": "",
-        },
-        {
-            "click": "",
-            "text": "",     // empty item will be ignored
-            "keyboard": "",
-        },
-        {
-            "click": "",
-            "text": "-",    // this will make a menu separator
-            "keyboard": "",
-        },
-        {
-            "click": "/bin/sleep 5",
-            "text": "Sleep",
-            "keyboard": "s",    // shortcut key will be "⌘-S"
+          "text": "Submenu Action",
+          "click": ["/usr/bin/open", "https://example.com"]
         }
-    ],
-    "text": "Status Text",
-    "tooltip": "Status Tooltip"
+      ]
+    }
+  ]
 }
 ```
 
-The `image`, `altimage`, `tooltip` and `menus` fields can be omitted. For more
-examples, refer to `monitors` directory in the source tree.
+- `text`: Menu bar title (use `""` for icon-only monitors).
+- `imagesymbol`: macOS SF Symbol name (rendered as a template image). Takes precedence over `image`.
+- `click`, `menuopen`, `menuclose`: Command string (quote-aware) or array of `[executable, arg1, ...]`. Omitting `click` renders a disabled/informational item.
+- `refresh`: When `true`, immediately re-runs the monitor after the `click` command finishes.
+- `text: "-"`: Renders a menu separator. `sectionheader: true` renders a section header.
 
-GenMoX is fully-customizable through any programming language. It's perfectly
-fine and can be quite useful if you just prepare a static JSON file and run
-GenMoX with:
-
-```bash
-genmox 100000 "cat static.json"
-```
+For working examples, see the `monitors/` directory.
 
 ## Screenshots
 
-To this end, three monitor scripts have been developed.
-
 ### Now Playing Monitor
-
-Display now playing infomation of [Music Player Daemon](http://musicpd.org/)
-and provide basic controlls.
-
-```bash
-genmox 1 $(pwd)/mpd-monitor.sh
-```
 
 ![](https://raw.github.com/hzqtc/genmox/master/screenshots/nowplaying-monitor.png)
 
-Copy the [plist file](https://raw.github.com/hzqtc/genmox/master/monitors/now-playing/hzqtc.nowplaying.plist)
-to `~/Library/LaunchAgents/` to run this monitor on login.
-
-### System Infomation Monitor
-
-Display current CPU and memory usage infomation.
-
-```bash
-genmox 3 $(pwd)/sysinfo.sh
-```
+### System Information Monitor
 
 ![](https://raw.github.com/hzqtc/genmox/master/screenshots/sysinfo-monitor.png)
 
-### World clock
-
-Show the current time in other timezones.
-
-```bash
-genmox 30 $(pwd)/world-clock.sh Asia/Shanghai America/New_York Europe/Zurich
-```
+### World Clock
 
 ![](https://raw.github.com/hzqtc/genmox/master/screenshots/world-clock.png)
 
-Copy the [plist file](https://raw.github.com/hzqtc/genmox/master/monitors/world-clock/hzqtc.worldclock.plist)
-to `~/Library/LaunchAgents/` to run this monitor on login.
-
 ## Contribute
 
-Patches and monitor scripts are welcomed.
+Patches and monitor scripts are welcome.

@@ -1,10 +1,13 @@
 CC = clang
-CFLAGS = -fobjc-arc
+CFLAGS = -fobjc-arc -Wall -Wextra
 LDFLAGS = -framework Cocoa
 
 SRC = $(wildcard *.m)
+HDR = $(wildcard *.h)
 OBJ = $(SRC:.m=.o)
 TARGET = genmox
+
+.PHONY: all debug release install clean
 
 all: $(TARGET)
 
@@ -17,13 +20,13 @@ release: $(TARGET)
 $(TARGET): $(OBJ)
 	$(CC) $(LDFLAGS) $^ -o $@
 
-%.o: %.m
+%.o: %.m $(HDR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 install: release
-	mv $(TARGET) ~/.local/bin
-	rm -f *.o
+	mkdir -p ~/.local/bin
+	cp $(TARGET) ~/.local/bin/$(TARGET)
+	rm -f *.o $(TARGET)
 
-.PHONY: clean
 clean:
 	rm -f *.o $(TARGET)
