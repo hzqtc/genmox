@@ -33,6 +33,11 @@
     "pause_when_open": true
   },
   {
+    "name": "Shipping status",
+    "command": "/path/to/monitors/shipping/shipping-status.sh",
+    "interval": 1800
+  },
+  {
     "name": "Stock prices",
     "command": "/path/to/monitors/stock-price/stock-price.sh",
     "args": ["GOOG", "AAPL", "META", "MSFT", "AMZN", "NVDA", "TSLA"],
