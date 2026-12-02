@@ -1,0 +1,10 @@
+name = "shipping-tracker"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+[ai]
+binding = "AI"
+
+[[kv_namespaces]]
+binding = "AMAZON_ORDERS"
+id = "0405d671b3a449d8b0b52139a2703ff7"
