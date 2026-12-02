@@ -22,17 +22,34 @@ function getOrCreateLabel_(name) {
 
 function extractTrackingLinks_(htmlBody) {
   if (!htmlBody) return [];
-  const matches = htmlBody.match(/https?:\/\/[^\s"'<>]+/gi) || [];
   const seen = {};
-  const out = [];
+  const priority = [];
+  const other = [];
+
+  const pushUrl = (rawUrl, target) => {
+    const url = rawUrl.replace(/&amp;/gi, "&");
+    if (seen[url]) return;
+    seen[url] = true;
+    target.push(url);
+  };
+
+  // Prioritize anchor links whose label mentions "track" (e.g. Narvar "Track Your Items" CTA)
+  const anchorRe = /<a[^>]+href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = anchorRe.exec(htmlBody)) !== null) {
+    const label = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    if (/track/i.test(label)) {
+      pushUrl(m[1], priority);
+    }
+  }
+
+  const matches = htmlBody.match(/https?:\/\/[^\s"'<>]+/gi) || [];
   for (const url of matches) {
     if (!/(track|ups|fedex|usps|ontrac|lasership|dhl|narvar|aftership)/i.test(url)) continue;
-    if (seen[url]) continue;
-    seen[url] = true;
-    out.push(url);
-    if (out.length >= 20) break;
+    pushUrl(url, other);
   }
-  return out;
+
+  return priority.concat(other).slice(0, 20);
 }
 
 function processShippingEmails() {
