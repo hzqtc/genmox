@@ -41,7 +41,7 @@ if [[ -n "${SHIP24_API_KEY:-}" ]]; then
     resp=$(curl -sS -w "\n%{http_code}" \
       -H "Authorization: Bearer $SHIP24_API_KEY" \
       -H "Content-Type: application/json" \
-      "$SHIP24_API_BASE/public/v1/trackers?page=$page" 2>/dev/null)
+      "$SHIP24_API_BASE/public/v1/trackers?page=$page&isSubscribed=true" 2>/dev/null)
     http_code=$(echo "$resp" | tail -n 1)
     body=$(echo "$resp" | sed '$d')
 
