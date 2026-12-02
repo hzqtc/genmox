@@ -112,7 +112,11 @@ if [[ -n "${SHIP24_API_KEY:-}" ]]; then
         {
           id: ($t.trackerId // $t.trackingNumber // ""),
           tracking_number: ($t.trackingNumber // ""),
-          description: (if ($t.shipmentReference // "") != "" then $t.shipmentReference else ($t.trackingNumber // "Package") end),
+          description: (
+            if ($t.title // "") != "" then $t.title
+            elif ($t.shipmentReference // "") != "" then $t.shipmentReference
+            else ($t.trackingNumber // "Package") end
+          ),
           milestone: $milestone,
           status_label: ($milestone | pretty_milestone),
           location: ($ev.location // $ev.trackingLocation // ""),
