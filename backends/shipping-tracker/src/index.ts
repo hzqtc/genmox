@@ -1,5 +1,6 @@
 import {
   type KvLike,
+  archiveDeliveredAmazonOrders,
   isAmazonEmail,
   listAmazonOrders,
   parseAmazonEmail,
@@ -55,6 +56,17 @@ export default {
       }
       const orders = await listAmazonOrders(env.AMAZON_ORDERS);
       return jsonResponse({ orders });
+    }
+
+    if (request.method === "POST" && url.pathname === "/amazon/archive-delivered") {
+      if (!isAuthorized(request, env.API_TOKEN)) {
+        return jsonResponse({ error: "Unauthorized" }, 401);
+      }
+      if (!env.AMAZON_ORDERS) {
+        return jsonResponse({ archived: [] });
+      }
+      const archived = await archiveDeliveredAmazonOrders(env.AMAZON_ORDERS);
+      return jsonResponse({ archived });
     }
 
     if (request.method === "POST" && url.pathname === "/ingest/email") {

@@ -29,6 +29,10 @@ function createMemoryKv(): KvLike & { ttls: Map<string, number | undefined> } {
       store.set(key, value);
       ttls.set(key, options?.expirationTtl);
     },
+    async delete(key: string) {
+      store.delete(key);
+      ttls.delete(key);
+    },
     async list(options?: { prefix?: string }) {
       const prefix = options?.prefix ?? "";
       const keys = [...store.keys()]
@@ -361,6 +365,28 @@ describe("worker fetch handler", () => {
     const getJson = (await getRes.json()) as { orders: Array<{ orderId: string }> };
     expect(getJson.orders).toHaveLength(1);
     expect(getJson.orders[0].orderId).toBe("114-5555555-6666666");
+  });
+
+  it("archives delivered Amazon orders via POST /amazon/archive-delivered", async () => {
+    const kv = createMemoryKv();
+    const env = {
+      AMAZON_ORDERS: kv,
+      SHIP24_API_KEY: "s24",
+      API_TOKEN: "topsecret",
+    };
+    await upsertAmazonOrder(kv, { orderId: "111-1111111-1111111", milestone: "delivered" });
+    await upsertAmazonOrder(kv, { orderId: "222-2222222-2222222", milestone: "shipped" });
+
+    const req = new Request("https://example.com/amazon/archive-delivered", {
+      method: "POST",
+      headers: { Authorization: "Bearer topsecret" },
+    });
+    const res = await worker.fetch(req, env);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ archived: ["111-1111111-1111111"] });
+
+    const remaining = await listAmazonOrders(kv);
+    expect(remaining.map((o) => o.orderId)).toEqual(["222-2222222-2222222"]);
   });
 
   it("responds ok on /health", async () => {

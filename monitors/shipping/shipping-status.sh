@@ -69,7 +69,7 @@ if [[ -n "${SHIP24_API_KEY:-}" ]]; then
     fi
   done
 
-  tracker_ids=$(echo "$trackers_json" | jq -r '.[].trackerId // empty')
+  tracker_ids=$(echo "$trackers_json" | jq -r '.[] | select(.isSubscribed != false) | .trackerId // empty')
   if [[ -n "$tracker_ids" ]]; then
     fetch_tracker_result() {
       local tracker_id="$1"
@@ -178,10 +178,13 @@ else
   symbol="shippingbox"
 fi
 
+archive_sh="$script_dir/archive.sh"
+
 jq -n \
   --arg symbol "$symbol" \
   --arg snapshot_tmp "$snapshot_file.tmp" \
   --arg snapshot "$snapshot_file" \
+  --arg archive_sh "$archive_sh" \
   --argjson packages "$packages" \
   '
   def to_menu_item:
@@ -201,10 +204,12 @@ jq -n \
 
   ($packages | map(select(.milestone != "delivered"))) as $pending |
   ($packages | map(select(.milestone == "delivered"))) as $delivered |
+  ($delivered | map(.id) | map(select(. != ""))) as $delivered_ids |
   (
     (if ($pending | length) > 0 then [{text: "In progress", sectionheader: true}] + ($pending | map(to_menu_item)) else [] end)
     + (if ($pending | length) > 0 and ($delivered | length) > 0 then [{text: "-"}] else [] end)
     + (if ($delivered | length) > 0 then [{text: "Delivered", sectionheader: true}] + ($delivered | map(to_menu_item)) else [] end)
+    + (if ($delivered_ids | length) > 0 then [{text: "-"}, {text: "Archive delivered", click: ([$archive_sh] + $delivered_ids), refresh: true}] else [] end)
     + (if ($pending | length) == 0 and ($delivered | length) == 0 then [{text: "No active packages"}] else [] end)
   ) as $menus |
   {

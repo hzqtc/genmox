@@ -22,6 +22,7 @@ export interface AmazonOrderUpdate {
 export interface KvLike {
   get(key: string): Promise<string | null>;
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
   list(options?: { prefix?: string }): Promise<{ keys: Array<{ name: string }> }>;
 }
 
@@ -243,4 +244,16 @@ export async function listAmazonOrders(kv: KvLike): Promise<AmazonOrder[]> {
   }
   orders.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return orders;
+}
+
+export async function archiveDeliveredAmazonOrders(kv: KvLike): Promise<string[]> {
+  const orders = await listAmazonOrders(kv);
+  const archived: string[] = [];
+  for (const order of orders) {
+    if (order.milestone === "delivered") {
+      await kv.delete(`${ORDER_PREFIX}${order.orderId}`);
+      archived.push(order.orderId);
+    }
+  }
+  return archived;
 }
