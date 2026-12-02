@@ -8,7 +8,13 @@ import {
   upsertAmazonOrder,
 } from "../src/amazon";
 import worker from "../src/index";
-import { extractWithRegex, parseShippingEmail, type AiBinding } from "../src/parser";
+import {
+  extractFromNarvarJwt,
+  extractWithRegex,
+  parseShippingEmail,
+  resolveTrackingRedirects,
+  type AiBinding,
+} from "../src/parser";
 import { registerShip24Tracker } from "../src/ship24";
 
 function createMemoryKv(): KvLike & { ttls: Map<string, number | undefined> } {
@@ -92,19 +98,49 @@ describe("extractWithRegex", () => {
     );
     expect(res).toEqual([]);
   });
+
+  it("extracts tracking number and carrier from Narvar JWT links", () => {
+    const payload = btoa(JSON.stringify({ order_number: "US549594", tracking_numbers: "385328397569" }))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const url = `https://tracking.narvar.com/woomus/tracking/fedex?t=eyJ0eXAiOiJKV1QifQ.${payload}.sig`;
+    expect(extractFromNarvarJwt(url)).toEqual([
+      { trackingNumber: "385328397569", carrier: "FedEx", orderNumber: "US549594" },
+    ]);
+  });
+
+  it("resolves Narvar 302 redirect links via HEAD", async () => {
+    const payload = btoa(JSON.stringify({ order_number: "US549594", tracking_numbers: "385328397569" }))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const fakeFetch = vi.fn().mockResolvedValue(
+      new Response(null, {
+        status: 302,
+        headers: {
+          Location: `https://tracking.narvar.com/woomus/tracking/fedex?t=eyJ0eXAiOiJKV1QifQ.${payload}.sig`,
+        },
+      })
+    );
+    const res = await resolveTrackingRedirects(["https://cta.narvar.com/f/a/abc"], fakeFetch);
+    expect(res).toEqual([
+      { trackingNumber: "385328397569", carrier: "FedEx", orderNumber: "US549594" },
+    ]);
+  });
 });
 
 describe("parseShippingEmail", () => {
-  it("uses Workers AI to extract a clean description for regex matches", async () => {
+  it("uses Workers AI to extract store, itemName, and orderNumber for regex matches", async () => {
     const mockAi: AiBinding = {
       run: vi.fn().mockResolvedValue({
-        response: '{"description": "Keychron Q1 Keyboard"}',
+        response: '{"store": "Keychron", "itemName": "Keychron Q1 Keyboard", "orderNumber": "12345"}',
       }),
     };
 
     const res = await parseShippingEmail(
       {
-        from: "orders@keychron.com",
+        from: "Keychron <orders@keychron.com>",
         subject: "Order #12345 has shipped",
         textBody: "Your Keychron Q1 Pro Mechanical Keyboard shipped via UPS 1Z999AA10123456784.",
       },
@@ -115,7 +151,12 @@ describe("parseShippingEmail", () => {
       {
         trackingNumber: "1Z999AA10123456784",
         carrier: "UPS",
+        store: "Keychron",
+        itemName: "Keychron Q1 Keyboard",
+        orderNumber: "12345",
+        title: "Keychron Q1 Keyboard",
         description: "Keychron Q1 Keyboard",
+        note: "Store: Keychron | Item: Keychron Q1 Keyboard | Subject: Order #12345 has shipped",
       },
     ]);
   });
@@ -124,7 +165,7 @@ describe("parseShippingEmail", () => {
     const mockAi: AiBinding = {
       run: vi.fn().mockResolvedValue({
         response:
-          '{"shipments":[{"trackingNumber":"RR123456789CN","carrier":"China Post","description":"USB-C Cable"}]}',
+          '{"shipments":[{"trackingNumber":"RR123456789CN","carrier":"China Post","store":"Anker","itemName":"USB-C Cable"}]}',
       }),
     };
     const res = await parseShippingEmail(
@@ -139,7 +180,11 @@ describe("parseShippingEmail", () => {
       {
         trackingNumber: "RR123456789CN",
         carrier: "China Post",
-        description: "USB-C Cable",
+        store: "Anker",
+        itemName: "USB-C Cable",
+        title: "Anker - USB-C Cable",
+        description: "Anker - USB-C Cable",
+        note: "Store: Anker | Item: USB-C Cable | Subject: Your package is on its way",
       },
     ]);
   });
@@ -215,7 +260,7 @@ describe("Amazon email parsing & KV lifecycle", () => {
 });
 
 describe("registerShip24Tracker", () => {
-  it("returns registered on 201", async () => {
+  it("sends title, orderNumber, shipmentReference, and note and returns registered on 201", async () => {
     const fakeFetch = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ data: { tracker: { trackerId: "trk-1" } } }), {
         status: 201,
@@ -223,14 +268,30 @@ describe("registerShip24Tracker", () => {
     );
     const res = await registerShip24Tracker(
       "secret-key",
-      { trackingNumber: "1Z999AA10123456784", carrier: "UPS", description: "Keyboard" },
+      {
+        trackingNumber: "1Z999AA10123456784",
+        carrier: "UPS",
+        title: "Keychron - Q1 Keyboard",
+        description: "Keychron - Q1 Keyboard",
+        orderNumber: "ORD-123",
+        note: "Store: Keychron",
+      },
       fakeFetch
     );
     expect(res).toEqual({
       trackingNumber: "1Z999AA10123456784",
-      description: "Keyboard",
+      title: "Keychron - Q1 Keyboard",
+      orderNumber: "ORD-123",
       status: "registered",
       trackerId: "trk-1",
+    });
+    const sentBody = JSON.parse((fakeFetch.mock.calls[0][1] as RequestInit).body as string);
+    expect(sentBody).toEqual({
+      trackingNumber: "1Z999AA10123456784",
+      title: "Keychron - Q1 Keyboard",
+      shipmentReference: "Keychron - Q1 Keyboard",
+      orderNumber: "ORD-123",
+      note: "Store: Keychron",
     });
   });
 
@@ -240,7 +301,12 @@ describe("registerShip24Tracker", () => {
       .mockResolvedValue(new Response('{"errors":[{"code":"tracker_already_exists"}]}', { status: 400 }));
     const res = await registerShip24Tracker(
       "secret-key",
-      { trackingNumber: "1Z999AA10123456784", carrier: "UPS", description: "Keyboard" },
+      {
+        trackingNumber: "1Z999AA10123456784",
+        carrier: "UPS",
+        title: "Keyboard",
+        description: "Keyboard",
+      },
       fakeFetch
     );
     expect(res.status).toBe("already_exists");
