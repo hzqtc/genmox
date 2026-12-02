@@ -11,17 +11,41 @@ export interface RegisterResult {
 
 const SHIP24_TRACKERS_URL = "https://api.ship24.com/public/v1/trackers";
 
+export function toShip24CourierCode(carrier: string | null | undefined): string[] | undefined {
+  if (!carrier) return undefined;
+  switch (carrier.trim().toLowerCase()) {
+    case "ups":
+      return ["ups"];
+    case "usps":
+    case "us-post":
+      return ["us-post"];
+    case "fedex":
+      return ["fedex"];
+    case "ontrac":
+    case "lasership":
+      return ["ontrac", "lasership"];
+    case "dhl":
+      return ["dhl"];
+    default:
+      return undefined;
+  }
+}
+
 export async function registerShip24Tracker(
   apiKey: string,
   shipment: ExtractedShipment,
   fetchFn: typeof fetch = fetch
 ): Promise<RegisterResult> {
   const title = shipment.title || shipment.description;
-  const body: Record<string, string> = {
+  const body: Record<string, unknown> = {
     trackingNumber: shipment.trackingNumber,
     title,
     shipmentReference: title,
   };
+  const courierCode = toShip24CourierCode(shipment.carrier);
+  if (courierCode) {
+    body.courierCode = courierCode;
+  }
   if (shipment.orderNumber) {
     body.orderNumber = shipment.orderNumber;
   }

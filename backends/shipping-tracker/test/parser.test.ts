@@ -288,6 +288,7 @@ describe("registerShip24Tracker", () => {
     const sentBody = JSON.parse((fakeFetch.mock.calls[0][1] as RequestInit).body as string);
     expect(sentBody).toEqual({
       trackingNumber: "1Z999AA10123456784",
+      courierCode: ["ups"],
       title: "Keychron - Q1 Keyboard",
       shipmentReference: "Keychron - Q1 Keyboard",
       orderNumber: "ORD-123",

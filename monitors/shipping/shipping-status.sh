@@ -97,9 +97,10 @@ if [[ -n "${SHIP24_API_KEY:-}" ]]; then
 
       def pretty_courier:
         if . == null or . == "" then ""
+        elif test("^us-post$"; "i") then "USPS"
         elif test("^(ups|usps|dhl)$"; "i") then ascii_upcase
         elif test("^fedex$"; "i") then "FedEx"
-        elif test("^ontrac$"; "i") then "OnTrac"
+        elif test("^(ontrac|lasership)$"; "i") then "OnTrac"
         else . end;
 
       map(
