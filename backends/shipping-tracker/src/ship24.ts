@@ -43,7 +43,6 @@ const SHIP24_API_BASE = "https://api.ship24.com";
 const SHIP24_TRACKERS_URL = `${SHIP24_API_BASE}/public/v1/trackers`;
 const META_PREFIX = "s24meta:";
 const META_TTL_SECONDS = 60 * 86400; // 60 days
-const ARCHIVE_DAYS = 7;
 
 export function toShip24CourierCode(carrier: string | null | undefined): string[] | undefined {
   if (!carrier) return undefined;
@@ -218,8 +217,7 @@ interface Ship24TrackerSummary {
 export async function listShip24Shipments(
   apiKey: string,
   kv?: KvLike,
-  fetchFn: typeof fetch = fetch,
-  now: Date = new Date()
+  fetchFn: typeof fetch = fetch
 ): Promise<UnifiedShipment[]> {
   const trackers: Ship24TrackerSummary[] = [];
 
@@ -241,8 +239,6 @@ export async function listShip24Shipments(
     trackers.push(...pageTrackers);
     if (pageTrackers.length < 40) break;
   }
-
-  const cutoffMs = now.getTime() - ARCHIVE_DAYS * 86400 * 1000;
 
   const results = await Promise.all(
     trackers.map(async (tracker): Promise<UnifiedShipment | null> => {
@@ -313,13 +309,6 @@ export async function listShip24Shipments(
         (typeof timestamps.deliveredDatetime === "string" && timestamps.deliveredDatetime) ||
         (typeof timestamps.delivered === "string" && timestamps.delivered) ||
         (status === "delivered" ? latestEv?.occurrenceDatetime ?? null : null);
-
-      if (status === "delivered" && deliveredAt) {
-        const deliveredMs = Date.parse(deliveredAt);
-        if (!Number.isNaN(deliveredMs) && deliveredMs < cutoffMs) {
-          return null;
-        }
-      }
 
       const eta =
         status === "delivered"

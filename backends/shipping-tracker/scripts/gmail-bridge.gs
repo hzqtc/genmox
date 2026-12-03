@@ -1,7 +1,7 @@
 /**
- * Google Apps Script bridge: forwards Gmail messages labeled `shipping-inbox`
+ * Google Apps Script bridge: forwards Gmail messages labeled `Shipping Inbox`
  * to your Cloudflare Worker (`POST /ingest/email`) and moves them to
- * `shipping-processed`.
+ * `Shipping Processed`.
  *
  * Setup at https://script.google.com:
  * 1. Paste this file into a new Apps Script project.
@@ -12,12 +12,20 @@
  * 4. Triggers -> Add Trigger -> `processShippingEmails` -> Time-driven -> Every 5 minutes.
  */
 
-const INBOX_LABEL = "shipping-inbox";
-const PROCESSED_LABEL = "shipping-processed";
+const INBOX_LABEL = "Shipping Inbox";
+const PROCESSED_LABEL = "Shipping Processed";
 const MAX_BODY_CHARS = 12000;
 
 function getOrCreateLabel_(name) {
-  return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
+  const exact = GmailApp.getUserLabelByName(name);
+  if (exact) return exact;
+
+  // Gmail label creation is case-insensitive, while getUserLabelByName is case-sensitive
+  const lower = name.toLowerCase();
+  const match = GmailApp.getUserLabels().find((l) => l.getName().toLowerCase() === lower);
+  if (match) return match;
+
+  return GmailApp.createLabel(name);
 }
 
 function extractTrackingLinks_(htmlBody) {
@@ -64,7 +72,11 @@ function processShippingEmails() {
   const inboxLabel = getOrCreateLabel_(INBOX_LABEL);
   const processedLabel = getOrCreateLabel_(PROCESSED_LABEL);
 
-  const threads = GmailApp.search(`label:${INBOX_LABEL} -label:${PROCESSED_LABEL}`, 0, 20);
+  const threads = GmailApp.search(
+    `label:"${inboxLabel.getName()}" -label:"${processedLabel.getName()}"`,
+    0,
+    20
+  );
   if (threads.length === 0) return;
 
   for (const thread of threads) {
@@ -85,7 +97,12 @@ function processShippingEmails() {
         links: extractTrackingLinks_(msg.getBody()),
       };
 
-      const resp = UrlFetchApp.fetch(`${workerUrl}/ingest/email`, {
+      const url = `${workerUrl}/ingest/email`;
+      Logger.log(
+        `POST ${url} | from="${payload.from}" subject="${payload.subject}" links=${payload.links.length} bodyLen=${payload.textBody.length}`
+      );
+
+      const resp = UrlFetchApp.fetch(url, {
         method: "post",
         contentType: "application/json",
         headers: {
@@ -96,8 +113,9 @@ function processShippingEmails() {
       });
 
       const code = resp.getResponseCode();
+      const respBody = resp.getContentText();
+      Logger.log(`Response (${code}) for "${payload.subject}": ${respBody}`);
       if (code < 200 || code >= 300) {
-        Logger.log(`Failed (${code}) for "${payload.subject}": ${resp.getContentText()}`);
         allSucceeded = false;
       }
     }

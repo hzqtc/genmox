@@ -22,8 +22,8 @@ npx wrangler deploy
 
 ## Gmail Apps Script Setup
 
-1. In Gmail, create two labels: `shipping-inbox` and `shipping-processed`.
-2. Create a Gmail filter that applies `shipping-inbox` to shipping emails (e.g. `from:(amazon.com) OR "tracking number" OR "has shipped" OR "out for delivery"`).
+1. In Gmail, create two labels: `Shipping Inbox` and `Shipping Processed`.
+2. Create a Gmail filter that applies `Shipping Inbox` to shipping emails (e.g. `from:(amazon.com) OR "tracking number" OR "has shipped" OR "out for delivery"`).
 3. Go to [script.google.com](https://script.google.com), create a new project, and paste [`scripts/gmail-bridge.gs`](scripts/gmail-bridge.gs).
 4. Open **Project Settings → Script Properties** and add:
    - `WORKER_URL`: `https://shipping-tracker.<your-subdomain>.workers.dev`
