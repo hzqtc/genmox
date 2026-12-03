@@ -136,10 +136,10 @@ jq -n \
       text: display_title,
       subtext: format_subtext,
       imagecolor: (
-        if .status == "delivered" then "#909090"
-        elif .status == "out_for_delivery" then "#66CC99"
+        if .status == "delivered" then "#66CC99"
+        elif (.status == "in_transit" or .status == "shipped" or .status == "out_for_delivery") then "#F2C94C"
         elif (.status == "exception" or .status == "failed_attempt") then "#FF9E6D"
-        else "#6CA6FF"
+        else "#909090"
         end
       ),
       click: ["/usr/bin/open", .trackingUrl]
