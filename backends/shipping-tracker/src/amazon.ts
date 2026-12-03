@@ -4,9 +4,13 @@ export type AmazonMilestone = "ordered" | "shipped" | "out_for_delivery" | "deli
 
 export interface AmazonOrder {
   orderId: string;
+  itemName: string;
+  store: string;
   description: string;
   milestone: AmazonMilestone;
+  eta: string | null;
   statusDetail: string;
+  lastLocation: string | null;
   trackingUrl: string;
   deliveredAt?: string;
   updatedAt: string;
@@ -14,8 +18,10 @@ export interface AmazonOrder {
 
 export interface AmazonOrderUpdate {
   orderId: string;
+  itemName?: string;
   description?: string;
   milestone: AmazonMilestone;
+  eta?: string;
   statusDetail?: string;
 }
 
@@ -84,12 +90,17 @@ export function extractAmazonSubjectItem(subject: string): string {
   return item;
 }
 
-function extractEta(subject: string, textBody: string): string {
-  const combined = `${subject}\n${textBody.slice(0, 1500)}`;
-  const m = combined.match(
-    /\b(?:arriving|estimated delivery|delivery date)[:\s]+([A-Za-z]+,?\s+[A-Za-z]+\s+\d{1,2}|today|tomorrow|[A-Za-z]+day)/i
-  );
-  return m ? cleanText(`Arriving ${m[1]}`, 48) : "";
+export function extractAmazonEta(subject: string, textBody: string): string {
+  const combined = `${subject}\n${textBody.slice(0, 2000)}`;
+  const patterns = [
+    /\b(?:arriving|estimated delivery|delivery date|guaranteed delivery)[:\s]+([A-Za-z]+,?\s+[A-Za-z]+\s+\d{1,2}(?:,\s*\d{4})?)/i,
+    /\b(?:arriving|expected)\s+(today|tomorrow|[A-Za-z]+day(?:\s+by\s+\d{1,2}(?::\d{2})?\s*(?:am|pm))?)/i,
+  ];
+  for (const re of patterns) {
+    const m = combined.match(re);
+    if (m) return cleanText(m[1], 48);
+  }
+  return "";
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
@@ -107,14 +118,33 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
+function extractAiObject(result: Record<string, unknown> | undefined): Record<string, unknown> | null {
+  if (!result || typeof result !== "object") return null;
+  const resp = result.response;
+  if (resp && typeof resp === "object" && !Array.isArray(resp)) {
+    return resp as Record<string, unknown>;
+  }
+  if (typeof resp === "string") {
+    return parseJsonObject(resp);
+  }
+  if (Array.isArray(result.choices) && result.choices.length > 0) {
+    const first = result.choices[0] as Record<string, unknown>;
+    const msg = first?.message as Record<string, unknown> | undefined;
+    if (typeof msg?.content === "string") {
+      return parseJsonObject(msg.content);
+    }
+  }
+  return null;
+}
+
 async function extractAmazonDetailsWithAi(
   ai: AiBinding,
   email: EmailPayload
-): Promise<{ description?: string; statusDetail?: string }> {
+): Promise<{ itemName?: string; eta?: string }> {
   const cleanedBody = cleanText(email.textBody, 3000);
   const prompt = [
-    "Extract the main purchased item name (short 2-6 words, max 50 chars) and optional delivery ETA (e.g. 'Arriving Tue, Dec 2') from this Amazon email.",
-    'Reply ONLY with JSON: {"description": "...", "statusDetail": "..."} (use "" if not present).',
+    "Extract the main purchased item name (short 2-6 words, max 50 chars) and delivery ETA (e.g. 'Tue, Dec 2' or 'Tomorrow', empty string if not present) from this Amazon email.",
+    'Reply ONLY with JSON: {"itemName": "...", "eta": "..."}',
     `Subject: ${email.subject}`,
     `Body:\n${cleanedBody}`,
   ].join("\n");
@@ -126,18 +156,28 @@ async function extractAmazonDetailsWithAi(
     ],
     max_tokens: 160,
     temperature: 0,
+    response_format: { type: "json_object" },
   });
 
-  const text =
-    typeof result?.response === "string"
-      ? result.response
-      : JSON.stringify(result ?? {});
-  const parsed = parseJsonObject(text);
+  const parsed = extractAiObject(result);
   if (!parsed) return {};
 
+  const rawItem =
+    typeof parsed.itemName === "string"
+      ? parsed.itemName
+      : typeof parsed.description === "string"
+        ? parsed.description
+        : undefined;
+  const rawEta =
+    typeof parsed.eta === "string"
+      ? parsed.eta
+      : typeof parsed.statusDetail === "string"
+        ? parsed.statusDetail
+        : undefined;
+
   return {
-    description: typeof parsed.description === "string" ? cleanText(parsed.description) : undefined,
-    statusDetail: typeof parsed.statusDetail === "string" ? cleanText(parsed.statusDetail, 48) : undefined,
+    itemName: rawItem ? cleanText(rawItem) : undefined,
+    eta: rawEta ? cleanText(rawEta, 48) : undefined,
   };
 }
 
@@ -153,14 +193,14 @@ export async function parseAmazonEmail(
   const milestone = detectAmazonMilestone(email.subject, email.textBody);
   if (!milestone) return null;
 
-  let description = extractAmazonSubjectItem(email.subject);
-  let statusDetail = extractEta(email.subject, email.textBody);
+  let itemName = extractAmazonSubjectItem(email.subject);
+  let eta = extractAmazonEta(email.subject, email.textBody);
 
-  if (ai && (!description || !statusDetail)) {
+  if (ai && (!itemName || (!eta && milestone !== "delivered"))) {
     try {
       const aiDetails = await extractAmazonDetailsWithAi(ai, email);
-      if (!description && aiDetails.description) description = aiDetails.description;
-      if (!statusDetail && aiDetails.statusDetail) statusDetail = aiDetails.statusDetail;
+      if (!itemName && aiDetails.itemName) itemName = aiDetails.itemName;
+      if (!eta && aiDetails.eta) eta = aiDetails.eta;
     } catch (err) {
       console.error("Amazon Workers AI error:", err);
     }
@@ -168,9 +208,11 @@ export async function parseAmazonEmail(
 
   return {
     orderId,
-    description: description || undefined,
+    itemName: itemName || undefined,
+    description: itemName || undefined,
     milestone,
-    statusDetail: statusDetail || undefined,
+    eta: eta || undefined,
+    statusDetail: eta ? `Arriving ${eta}` : undefined,
   };
 }
 
@@ -196,11 +238,14 @@ export async function upsertAmazonOrder(
       : update.milestone;
 
   // Preserve a descriptive item name from earlier emails if this update has none
-  const existingDesc =
-    existing?.description && existing.description !== `Amazon Order ${update.orderId}`
-      ? existing.description
-      : "";
-  const description = update.description || existingDesc || `Amazon Order ${update.orderId}`;
+  const existingItem =
+    existing?.itemName && existing.itemName !== `Amazon Order ${update.orderId}`
+      ? existing.itemName
+      : existing?.description && existing.description !== `Amazon Order ${update.orderId}`
+        ? existing.description
+        : "";
+  const itemName =
+    update.itemName || update.description || existingItem || `Amazon Order ${update.orderId}`;
 
   const nowIso = now.toISOString();
   const deliveredAt =
@@ -208,16 +253,27 @@ export async function upsertAmazonOrder(
       ? existing?.deliveredAt || nowIso
       : undefined;
 
+  const eta =
+    nextMilestone === "delivered"
+      ? null
+      : update.eta ?? existing?.eta ?? null;
+
   const statusDetail =
     nextMilestone === "delivered"
       ? ""
-      : update.statusDetail ?? existing?.statusDetail ?? "";
+      : eta
+        ? `Arriving ${eta}`
+        : update.statusDetail ?? existing?.statusDetail ?? "";
 
   const order: AmazonOrder = {
     orderId: update.orderId,
-    description,
+    itemName,
+    store: "Amazon",
+    description: itemName,
     milestone: nextMilestone,
+    eta,
     statusDetail,
+    lastLocation: null,
     trackingUrl: `https://www.amazon.com/gp/your-account/order-details?orderID=${update.orderId}`,
     ...(deliveredAt ? { deliveredAt } : {}),
     updatedAt: nowIso,
@@ -237,7 +293,23 @@ export async function listAmazonOrders(kv: KvLike): Promise<AmazonOrder[]> {
   for (const raw of raws) {
     if (!raw) continue;
     try {
-      orders.push(JSON.parse(raw) as AmazonOrder);
+      const parsed = JSON.parse(raw) as Partial<AmazonOrder> & { orderId: string };
+      const itemName = parsed.itemName || parsed.description || `Amazon Order ${parsed.orderId}`;
+      orders.push({
+        orderId: parsed.orderId,
+        itemName,
+        store: parsed.store || "Amazon",
+        description: parsed.description || itemName,
+        milestone: (parsed.milestone as AmazonMilestone) || "ordered",
+        eta: parsed.eta ?? null,
+        statusDetail: parsed.statusDetail ?? "",
+        lastLocation: parsed.lastLocation ?? null,
+        trackingUrl:
+          parsed.trackingUrl ||
+          `https://www.amazon.com/gp/your-account/order-details?orderID=${parsed.orderId}`,
+        ...(parsed.deliveredAt ? { deliveredAt: parsed.deliveredAt } : {}),
+        updatedAt: parsed.updatedAt || new Date().toISOString(),
+      });
     } catch {
       // Skip malformed entries
     }

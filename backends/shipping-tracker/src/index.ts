@@ -1,4 +1,5 @@
 import {
+  type AmazonOrder,
   type KvLike,
   archiveDeliveredAmazonOrders,
   isAmazonEmail,
@@ -7,7 +8,12 @@ import {
   upsertAmazonOrder,
 } from "./amazon";
 import { type AiBinding, type EmailPayload, parseShippingEmail } from "./parser";
-import { registerShip24Tracker } from "./ship24";
+import {
+  type UnifiedShipment,
+  archiveShip24Tracker,
+  listShip24Shipments,
+  registerShip24Tracker,
+} from "./ship24";
 
 export interface Env {
   AI?: AiBinding;
@@ -39,12 +45,77 @@ export function isAuthorized(req: Request, secret: string): boolean {
   return constantTimeEqual(auth.slice(7), secret);
 }
 
+function amazonOrderToUnified(order: AmazonOrder): UnifiedShipment {
+  return {
+    source: "amazon",
+    trackerId: null,
+    trackingNumber: order.orderId,
+    orderNumber: order.orderId,
+    carrier: "Amazon",
+    itemName: order.itemName,
+    store: order.store || "Amazon",
+    status: order.milestone,
+    eta: order.eta ?? null,
+    lastLocation: order.lastLocation ?? null,
+    trackingUrl: order.trackingUrl,
+    deliveredAt: order.deliveredAt ?? null,
+    events: [],
+  };
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") {
       return jsonResponse({ ok: true });
+    }
+
+    if (request.method === "GET" && url.pathname === "/shipments") {
+      if (!isAuthorized(request, env.API_TOKEN)) {
+        return jsonResponse({ error: "Unauthorized" }, 401);
+      }
+      try {
+        const [ship24List, amazonOrders] = await Promise.all([
+          env.SHIP24_API_KEY
+            ? listShip24Shipments(env.SHIP24_API_KEY, env.AMAZON_ORDERS)
+            : Promise.resolve([]),
+          env.AMAZON_ORDERS ? listAmazonOrders(env.AMAZON_ORDERS) : Promise.resolve([]),
+        ]);
+        const shipments: UnifiedShipment[] = [
+          ...ship24List,
+          ...amazonOrders.map(amazonOrderToUnified),
+        ];
+        return jsonResponse({ shipments });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Failed to fetch shipments";
+        return jsonResponse({ error: message }, 502);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/shipments/archive-delivered") {
+      if (!isAuthorized(request, env.API_TOKEN)) {
+        return jsonResponse({ error: "Unauthorized" }, 401);
+      }
+      const archivedShip24: string[] = [];
+      if (env.SHIP24_API_KEY) {
+        const ship24List = await listShip24Shipments(env.SHIP24_API_KEY, env.AMAZON_ORDERS);
+        for (const s of ship24List) {
+          if (s.status === "delivered" && s.trackerId) {
+            const ok = await archiveShip24Tracker(env.SHIP24_API_KEY, s.trackerId);
+            if (ok) archivedShip24.push(s.trackerId);
+          }
+        }
+      }
+      const archivedAmazon = env.AMAZON_ORDERS
+        ? await archiveDeliveredAmazonOrders(env.AMAZON_ORDERS)
+        : [];
+      return jsonResponse({
+        archived: {
+          ship24: archivedShip24,
+          amazon: archivedAmazon,
+        },
+      });
     }
 
     if (request.method === "GET" && url.pathname === "/amazon") {
@@ -90,7 +161,9 @@ export default {
         from: payload.from ?? "",
         subject: payload.subject ?? "",
         textBody: payload.textBody ?? "",
-        links: Array.isArray(payload.links) ? payload.links.filter((l) => typeof l === "string") : [],
+        links: Array.isArray(payload.links)
+          ? payload.links.filter((l) => typeof l === "string")
+          : [],
         date: payload.date,
       };
 
@@ -123,7 +196,9 @@ export default {
 
       const results = [];
       for (const shipment of shipments) {
-        results.push(await registerShip24Tracker(env.SHIP24_API_KEY, shipment));
+        results.push(
+          await registerShip24Tracker(env.SHIP24_API_KEY, shipment, fetch, env.AMAZON_ORDERS)
+        );
       }
 
       const anyFailed = results.some((r) => r.status === "error");

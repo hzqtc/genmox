@@ -15,7 +15,7 @@ import {
   resolveTrackingRedirects,
   type AiBinding,
 } from "../src/parser";
-import { registerShip24Tracker } from "../src/ship24";
+import { listShip24Shipments, registerShip24Tracker } from "../src/ship24";
 
 function createMemoryKv(): KvLike & { ttls: Map<string, number | undefined> } {
   const store = new Map<string, string>();
@@ -234,8 +234,11 @@ describe("Amazon email parsing & KV lifecycle", () => {
     );
     expect(shipped?.orderId).toBe("111-2222222-3333333");
     expect(shipped?.milestone).toBe("shipped");
+    expect(shipped?.eta).toBe("Tuesday");
 
-    await upsertAmazonOrder(kv, shipped!);
+    const savedShipped = await upsertAmazonOrder(kv, shipped!);
+    expect(savedShipped.eta).toBe("Tuesday");
+    expect(savedShipped.store).toBe("Amazon");
     expect(kv.ttls.get("order:111-2222222-3333333")).toBe(60 * 86400);
 
     // Delivered email without item name should preserve "Anker USB-C Hub" and set 7-day TTL
@@ -298,6 +301,66 @@ describe("registerShip24Tracker", () => {
       orderNumber: "ORD-123",
       note: "Store: Keychron",
     });
+  });
+
+  it("lists Ship24 shipments with ETA, events, lastLocation, and KV metadata", async () => {
+    const kv = createMemoryKv();
+    await kv.put(
+      "s24meta:t1",
+      JSON.stringify({ store: "Arc'teryx", itemName: "Covert Vest Men's", orderNumber: "0050166292" })
+    );
+
+    const fakeFetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("/public/v1/trackers?page=1")) {
+        return new Response(
+          JSON.stringify({
+            data: { trackers: [{ trackerId: "t1", trackingNumber: "1Z123", isSubscribed: true }] },
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          data: {
+            trackings: [
+              {
+                tracker: { trackerId: "t1", trackingNumber: "1Z123", shipmentReference: "Arc'teryx - Covert Vest Men's" },
+                shipment: {
+                  statusMilestone: "in_transit",
+                  delivery: { estimatedDeliveryDate: "2026-12-05T00:00:00.000Z" },
+                },
+                events: [
+                  {
+                    status: "Departed facility",
+                    location: "Eagan, MN, United States",
+                    occurrenceDatetime: "2026-12-02T10:00:00.000Z",
+                    courierCode: "ups",
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+        { status: 200 }
+      );
+    });
+
+    const shipments = await listShip24Shipments("key", kv, fakeFetch);
+    expect(shipments).toHaveLength(1);
+    expect(shipments[0]).toMatchObject({
+      source: "ship24",
+      trackerId: "t1",
+      trackingNumber: "1Z123",
+      orderNumber: "0050166292",
+      carrier: "UPS",
+      itemName: "Covert Vest Men's",
+      store: "Arc'teryx",
+      status: "in_transit",
+      eta: "2026-12-05T00:00:00.000Z",
+      lastLocation: "Eagan, MN, United States",
+      trackingUrl: "https://www.ups.com/track?tracknum=1Z123",
+    });
+    expect(shipments[0].events).toHaveLength(1);
   });
 
   it("treats duplicate trackers as already_exists", async () => {

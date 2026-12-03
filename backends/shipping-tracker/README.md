@@ -37,8 +37,10 @@ npx wrangler deploy
 
 All endpoints except `/health` require `Authorization: Bearer <API_TOKEN>`:
 - `GET /health` — Health check.
-- `POST /ingest/email` — Ingests a forwarded shipping email (routes Amazon to KV, other carriers to Ship24).
-- `GET /amazon` — Lists active Amazon orders (auto-expired 7 days after delivery).
+- `GET /shipments` — Unified list of active Ship24 + Amazon shipments (with `trackerId`, `trackingNumber`, `carrier`, `itemName`, `store`, `status`, `eta`, `lastLocation`, `events`).
+- `POST /shipments/archive-delivered` — Archives all delivered Ship24 trackers (`isSubscribed: false`) and delivered Amazon orders.
+- `POST /ingest/email` — Ingests a forwarded shipping email (supports `?dryRun=true`).
+- `GET /amazon` / `POST /amazon/archive-delivered` — Amazon-only KV endpoints.
 
 ## Local Development & Tests
 
