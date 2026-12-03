@@ -73,11 +73,27 @@ repo_status() {
   insertions=$((ins1 + ins2))
   deletions=$((del1 + del2))
 
-  # --- Check upstream status ---
+  local cache_dir="/tmp/genmox-repo-cache"
+  mkdir -p "$cache_dir"
+  local repo_key
+  repo_key=$(printf '%s' "$repo" | shasum | awk '{print $1}')
+  local now
+  now=$(date +%s)
+
+  # --- Check upstream status (cache remote fetch for 5 minutes) ---
+  local remote_fetch_interval="${REMOTE_FETCH_INTERVAL:-300}"
+  local fetch_stamp="$cache_dir/${repo_key}.fetch"
   local_branch=$(git symbolic-ref --short HEAD 2>/dev/null)
   remote_branch=$(git rev-parse --abbrev-ref "$local_branch@{u}" 2>/dev/null)
   if [[ -n "$remote_branch" ]]; then
-    git remote update -p &>/dev/null
+    local last_fetch=0
+    if [[ -f "$fetch_stamp" ]]; then
+      last_fetch=$(<"$fetch_stamp")
+    fi
+    if ((now - last_fetch >= remote_fetch_interval)); then
+      git remote update -p &>/dev/null
+      echo "$now" >"$fetch_stamp"
+    fi
     read -r ahead behind <<<"$(git rev-list --left-right --count "$local_branch...$remote_branch" 2>/dev/null)"
     ahead=${ahead:-0}
     behind=${behind:-0}
@@ -85,19 +101,29 @@ repo_status() {
 
   # --- Commits stats ---
   total_commits=$(git rev-list --count HEAD 2>/dev/null || echo 0)
+  local head_sha=""
   if [[ "$total_commits" != "0" ]]; then
+    head_sha=$(git rev-parse HEAD 2>/dev/null || echo "")
     # Time since last commit
     last_commit_unix=$(git log -1 --format=%ct)
-    now=$(date +%s)
     seconds_since_last_commit=$((now - last_commit_unix))
     time_since_last_commit=$(format_duration "$seconds_since_last_commit")
   fi
 
-  # --- Code stats ---
-  tokei_json=$($tokei . --output json)
-  # Primary language is the one with most lines of code
-  primary_lang=$(echo "$tokei_json" |
-    jq -r 'del(.Total) | to_entries | map(select(.value.code > 0)) | if length == 0 then "" else max_by(.value.code).key end')
+  # --- Code stats (cache primary language per HEAD commit) ---
+  local lang_cache="$cache_dir/${repo_key}.lang"
+  local cached_sha=""
+  if [[ -n "$head_sha" && -f "$lang_cache" ]]; then
+    read -r cached_sha primary_lang <"$lang_cache"
+  fi
+  if [[ -z "$head_sha" || "$cached_sha" != "$head_sha" ]]; then
+    tokei_json=$($tokei . --output json)
+    primary_lang=$(echo "$tokei_json" |
+      jq -r 'del(.Total) | to_entries | map(select(.value.code > 0)) | if length == 0 then "" else max_by(.value.code).key end')
+    if [[ -n "$head_sha" ]]; then
+      printf '%s %s\n' "$head_sha" "$primary_lang" >"$lang_cache"
+    fi
+  fi
 
   # --- Calculate output values---
   local badge=""

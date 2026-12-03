@@ -40,6 +40,9 @@ fi
 
 shipments=$(echo "$body" | jq -c '.shipments // []')
 
+notifier=$(command -v terminal-notifier || true)
+notified_file="$script_dir/.notified.json"
+
 # Compare snapshot to toggle filled/outline box icon on updates
 prev_snapshot=""
 if [[ -f "$snapshot_file" ]]; then
@@ -53,6 +56,39 @@ if [[ "$new_snapshot" != "$prev_snapshot" ]]; then
 else
   symbol="shippingbox"
 fi
+
+# Notify once per (package, status) transition to out_for_delivery or delivered,
+# tracked independently from .snapshot so unread notifications don't repeat.
+if [[ -f "$notified_file" ]] && jq -e 'type == "object"' "$notified_file" &>/dev/null; then
+  prev_notified=$(<"$notified_file")
+  if [[ -n "$notifier" ]]; then
+    while IFS=$'\t' read -r n_id n_status n_title n_url; do
+      [[ -z "$n_id" ]] && continue
+      if [[ "$n_status" == "delivered" ]]; then
+        n_heading="Package Delivered"
+      else
+        n_heading="Out for Delivery"
+      fi
+      "$notifier" \
+        -group "genmox-shipping-$n_id" \
+        -title "$n_heading" \
+        -message "$n_title" \
+        -open "$n_url" \
+        -sound Glass >/dev/null 2>&1 || true
+    done < <(
+      jq -r -n --argjson prev "$prev_notified" --argjson curr "$shipments" '
+        $curr[] |
+        (.trackerId // .trackingNumber // "") as $id |
+        select($id != "" and (.status == "out_for_delivery" or .status == "delivered") and $prev[$id] != .status) |
+        (if (.store // "") != "" and (.itemName // "") != "" then "\(.itemName) (\(.store))" else (.itemName // .trackingNumber // "Package") end) as $label |
+        [$id, .status, $label, (.trackingUrl // "")] | @tsv
+      '
+    )
+  fi
+fi
+
+# Record current statuses for active packages so future runs only alert on new transitions
+echo "$shipments" | jq -c 'map(select((.trackerId // .trackingNumber // "") != "") | {(.trackerId // .trackingNumber): .status}) | add // {}' >"$notified_file"
 
 jq -n \
   --arg symbol "$symbol" \
@@ -83,11 +119,13 @@ jq -n \
     (display_badge) as $badge |
     (.carrier // "") as $carrier |
     (.status | pretty_status) as $st |
+    (if .status == "delivered" and ((.deliveredAt // "") | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}")) then .deliveredAt[:10] else "" end) as $del_date |
     (.lastLocation // "") as $loc |
     (.eta | format_eta) as $eta |
     ([
       (if $carrier != "" and ($carrier | ascii_downcase) != ($badge | ascii_downcase) then $carrier else empty end),
       $st,
+      (if $del_date != "" then $del_date else empty end),
       (if $loc != "" then $loc else empty end),
       (if $eta != "" then $eta else empty end)
     ] | join(" · "));

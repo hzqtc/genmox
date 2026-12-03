@@ -81,7 +81,7 @@ peer_menus=$(echo "$peers_json" | jq --argjson running "$is_running" '
             imagecolor: (if $running and .online then "#66CC99" else "#909090" end)
           }
           + (if $running then {badge: (if .exit_node then "Exit Node" elif .online then "Online" else "Offline" end)} else {} end)
-          + (if .ip != "" then {subtext: .ip} else {} end)
+          + (if .ip != "" then {subtext: .ip, copy: .ip} else {} end)
         ))
     else
       []
@@ -137,7 +137,7 @@ jq -n \
     tooltip: $tooltip,
     menus: ([
       ({text: $self_name, imagecolor: $status_color, badge: $status_badge}
-        + (if $subtext != "" then {subtext: $subtext} else {} end))
+        + (if $subtext != "" then {subtext: $subtext, copy: $subtext} else {} end))
     ]
       + (if $up_click != "" then [{text: "Connect", click: $up_click, refresh: true}] else [] end)
       + (if $down_click != "" then [{text: "Disconnect", click: $down_click, refresh: true}] else [] end)
