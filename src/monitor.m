@@ -17,7 +17,7 @@
   Command *menuCloseCommand;
 }
 
-@synthesize command, name, interval, pauseWhenOpen, isActive, onStop;
+@synthesize command, name, interval, pauseWhenOpen, verboseLogging, isActive, onStop;
 
 - (id)init {
   if (self = [super init]) {
@@ -140,7 +140,9 @@
   if (self.isMenuOpen && self.pauseWhenOpen) {
     return;
   }
-  NSLog(@"[%@] Execute command: %@", self.name, [command description]);
+  if (self.verboseLogging) {
+    NSLog(@"[%@] Execute command: %@", self.name, [command description]);
+  }
   NSData *commandOutput = [command execute];
   if (!self.isActive) {
     return;
@@ -258,6 +260,7 @@
     NSString *menuItemSubtitle = [menuObj objectForKey:@"subtext"];
     NSString *menuItemBadge = [menuObj objectForKey:@"badge"];
     id menuItemCommandValue = [menuObj objectForKey:@"click"];
+    NSString *menuItemCopy = [menuObj objectForKey:@"copy"];
     NSString *menuItemKeyboard = [menuObj objectForKey:@"keyboard"];
     id menuItemChecked = [menuObj objectForKey:@"checked"];
     BOOL menuItemRefresh = [[menuObj objectForKey:@"refresh"] boolValue];
@@ -346,13 +349,22 @@
 
       Command *menuCommand =
           [[Command alloc] initWithJSONValue:menuItemCommandValue];
-      if (menuCommand) {
+      NSString *copyText =
+          ([menuItemCopy isKindOfClass:[NSString class]] && menuItemCopy.length > 0)
+              ? menuItemCopy
+              : nil;
+      if (menuCommand || copyText) {
         menuItem.target = self;
         menuItem.action = @selector(menuAction:);
-        menuItem.representedObject = @{
-          @"command" : menuCommand,
-          @"refresh" : @(menuItemRefresh),
-        };
+        NSMutableDictionary *meta = [NSMutableDictionary dictionary];
+        if (menuCommand) {
+          meta[@"command"] = menuCommand;
+        }
+        if (copyText) {
+          meta[@"copy"] = copyText;
+        }
+        meta[@"refresh"] = @(menuItemRefresh);
+        menuItem.representedObject = [meta copy];
       }
 
       if (([menuItemChecked isKindOfClass:[NSString class]] &&
@@ -386,15 +398,30 @@
     return;
   }
   NSDictionary *meta = ((NSMenuItem *)sender).representedObject;
+  NSString *copyText = meta[@"copy"];
+  if ([copyText isKindOfClass:[NSString class]] && copyText.length > 0) {
+    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+    [pasteboard clearContents];
+    [pasteboard setString:copyText forType:NSPasteboardTypeString];
+  }
+
   Command *menuCommand = meta[@"command"];
   BOOL shouldRefresh = [meta[@"refresh"] boolValue];
-  if (!menuCommand || !monitorQueue) {
+  if (!menuCommand) {
+    if (shouldRefresh) {
+      [self refresh];
+    }
+    return;
+  }
+  if (!monitorQueue) {
     return;
   }
   dispatch_async(monitorQueue, ^{
     [menuCommand execute];
     if (shouldRefresh) {
-      NSLog(@"[%@] Refreshing after executing command", self.name);
+      if (self.verboseLogging) {
+        NSLog(@"[%@] Refreshing after executing command", self.name);
+      }
       [self monitorRoutine];
     }
   });

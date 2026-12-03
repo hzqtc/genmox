@@ -8,6 +8,7 @@
 @property(nonatomic) Command *command;
 @property(nonatomic) int interval;
 @property(nonatomic) BOOL pauseWhenOpen;
+@property(nonatomic) BOOL verboseLogging;
 @property(atomic) BOOL isActive;
 @property(nonatomic, copy) void (^onStop)(Monitor *monitor);
 
