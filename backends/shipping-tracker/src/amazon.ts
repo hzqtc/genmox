@@ -23,6 +23,7 @@ export interface AmazonOrderUpdate {
   milestone: AmazonMilestone;
   eta?: string;
   statusDetail?: string;
+  eventDate?: string;
 }
 
 export interface KvLike {
@@ -181,6 +182,13 @@ async function extractAmazonDetailsWithAi(
   };
 }
 
+function parseEmailDate(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const ms = Date.parse(raw);
+  if (Number.isNaN(ms)) return undefined;
+  return new Date(ms).toISOString();
+}
+
 export async function parseAmazonEmail(
   email: EmailPayload,
   ai?: AiBinding
@@ -206,6 +214,8 @@ export async function parseAmazonEmail(
     }
   }
 
+  const eventDate = parseEmailDate(email.date);
+
   return {
     orderId,
     itemName: itemName || undefined,
@@ -213,6 +223,7 @@ export async function parseAmazonEmail(
     milestone,
     eta: eta || undefined,
     statusDetail: eta ? `Arriving ${eta}` : undefined,
+    ...(eventDate ? { eventDate } : {}),
   };
 }
 
@@ -250,7 +261,9 @@ export async function upsertAmazonOrder(
   const nowIso = now.toISOString();
   const deliveredAt =
     nextMilestone === "delivered"
-      ? existing?.deliveredAt || nowIso
+      ? (update.milestone === "delivered" ? update.eventDate : undefined) ||
+        existing?.deliveredAt ||
+        nowIso
       : undefined;
 
   const eta =
@@ -279,8 +292,14 @@ export async function upsertAmazonOrder(
     updatedAt: nowIso,
   };
 
-  const expirationTtl =
-    nextMilestone === "delivered" ? DELIVERED_TTL_SECONDS : ACTIVE_TTL_SECONDS;
+  let expirationTtl = ACTIVE_TTL_SECONDS;
+  if (nextMilestone === "delivered" && deliveredAt) {
+    const deliveredMs = Date.parse(deliveredAt);
+    const remainingSec = Number.isNaN(deliveredMs)
+      ? DELIVERED_TTL_SECONDS
+      : Math.floor((deliveredMs + DELIVERED_TTL_SECONDS * 1000 - now.getTime()) / 1000);
+    expirationTtl = Math.max(60, remainingSec);
+  }
 
   await kv.put(key, JSON.stringify(order), { expirationTtl });
   return order;

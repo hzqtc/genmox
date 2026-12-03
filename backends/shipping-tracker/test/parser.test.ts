@@ -242,15 +242,19 @@ describe("Amazon email parsing & KV lifecycle", () => {
     expect(savedShipped.store).toBe("Amazon");
     expect(kv.ttls.get("order:111-2222222-3333333")).toBe(60 * 86400);
 
-    // Delivered email without item name should preserve "Anker USB-C Hub" and set 7-day TTL
-    const delivered = await upsertAmazonOrder(kv, {
-      orderId: "111-2222222-3333333",
-      milestone: "delivered",
+    // Delivered email with explicit Date header from yesterday uses email date (not ingestion date)
+    const now = new Date("2026-12-02T20:00:00.000Z");
+    const parsedDelivered = await parseAmazonEmail({
+      from: "order-update@amazon.com",
+      subject: "Delivered: Your Amazon.com order",
+      date: "Tue, 1 Dec 2026 20:00:00 +0000",
+      textBody: "Order #111-2222222-3333333 was delivered.",
     });
+    const delivered = await upsertAmazonOrder(kv, parsedDelivered!, now);
     expect(delivered.description).toBe("Anker USB-C Hub");
     expect(delivered.milestone).toBe("delivered");
-    expect(delivered.deliveredAt).toBeTruthy();
-    expect(kv.ttls.get("order:111-2222222-3333333")).toBe(7 * 86400);
+    expect(delivered.deliveredAt).toBe("2026-12-01T20:00:00.000Z");
+    expect(kv.ttls.get("order:111-2222222-3333333")).toBe(6 * 86400);
 
     // Late-arriving "shipped" email must not regress delivered status
     const lateShipped = await upsertAmazonOrder(kv, {
