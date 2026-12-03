@@ -47,33 +47,46 @@ if [[ -z "$self_name" ]]; then
 fi
 ip=$(echo "$status_json" | jq -r '.Self.TailscaleIPs[0] // ""')
 
-peer_menus='[]'
-if [[ "$backend_state" == "Running" ]]; then
-  peer_menus=$(echo "$status_json" | jq '
-    (.Peer // {} | to_entries | map(.value)
-      | map({
-          name: ((.DNSName // "" | split(".")[0] // "") as $dns | if $dns != "" then $dns else (.HostName // .TailscaleIPs[0] // "Unknown") end),
-          ip: (.TailscaleIPs[0] // ""),
-          online: (.Online // false),
-          exit_node: (.ExitNode // false)
-        })
-      | sort_by((.online | not), (.name | ascii_downcase))
-    ) as $peers
-    | if ($peers | length) > 0 then
-        [{text: "-"}, {text: "Peers", sectionheader: true}]
-        + ($peers | map(
-            {
-              text: .name,
-              imagecolor: (if .online then "#66CC99" else "#909090" end),
-              badge: (if .exit_node then "Exit Node" elif .online then "Online" else "Offline" end)
-            }
-            + (if .ip != "" then {subtext: .ip} else {} end)
-          ))
-      else
-        []
-      end
-  ')
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+peers_cache="$script_dir/.peers-cache.json"
+
+peers_json=$(echo "$status_json" | jq '
+  .Peer // {} | to_entries | map(.value)
+  | map({
+      name: ((.DNSName // "" | split(".")[0] // "") as $dns | if $dns != "" then $dns else (.HostName // .TailscaleIPs[0] // "Unknown") end),
+      ip: (.TailscaleIPs[0] // ""),
+      online: (.Online // false),
+      exit_node: (.ExitNode // false)
+    })
+')
+
+if [[ $(echo "$peers_json" | jq 'length') -gt 0 ]]; then
+  echo "$peers_json" >"$peers_cache"
+elif [[ -f "$peers_cache" ]] && jq -e 'type == "array"' "$peers_cache" &>/dev/null; then
+  peers_json=$(<"$peers_cache")
 fi
+
+is_running=false
+if [[ "$backend_state" == "Running" ]]; then
+  is_running=true
+fi
+
+peer_menus=$(echo "$peers_json" | jq --argjson running "$is_running" '
+  (if $running then sort_by((.online | not), (.name | ascii_downcase)) else sort_by(.name | ascii_downcase) end) as $peers
+  | if ($peers | length) > 0 then
+      [{text: "-"}, {text: "Peers", sectionheader: true}]
+      + ($peers | map(
+          {
+            text: .name,
+            imagecolor: (if $running and .online then "#66CC99" else "#909090" end)
+          }
+          + (if $running then {badge: (if .exit_node then "Exit Node" elif .online then "Online" else "Offline" end)} else {} end)
+          + (if .ip != "" then {subtext: .ip} else {} end)
+        ))
+    else
+      []
+    end
+')
 
 up_cmd="$tailscale up --timeout=5s"
 down_cmd="$tailscale down"
