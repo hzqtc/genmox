@@ -3,19 +3,14 @@
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 brew=$(command -v brew || true)
-parallel=$(command -v parallel || true)
 notifier=$(command -v terminal-notifier || true)
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 brew_upgrade="$script_dir/brew-upgrade.as"
 brew_cleanup="$script_dir/brew-cleanup.as"
+notified_file="/tmp/genmox-brew-notified"
 
 if [[ -z "$brew" ]]; then
   echo '{"imagesymbol":"exclamationmark.triangle","text":"Error brew not found"}'
-  exit 1
-fi
-
-if [[ -z "$parallel" ]]; then
-  echo '{"imagesymbol":"exclamationmark.triangle","text":"Error parallel not found"}'
   exit 1
 fi
 
@@ -29,11 +24,13 @@ fi
 pkgs=$("$brew" outdated --quiet)
 
 if [[ -z "$pkgs" ]]; then
+  rm -f "$notified_file"
   jq -n \
     --arg cleanup "$brew_cleanup" \
     '{
       imagesymbol: "circle",
       text: "",
+      tooltip: "Homebrew: Up to date",
       menus: [
         {text: "Up to date"},
         {text: "Clean up", click: $cleanup}
@@ -42,65 +39,54 @@ if [[ -z "$pkgs" ]]; then
   exit 0
 fi
 
-get_pkg_menuitem() {
-  local name="$1"
-  local brew_info
-  brew_info=$("$brew" info --json=v2 "$name")
-  local formulae
-  formulae=$(echo "$brew_info" | jq -c '.formulae[0]')
-  local cask
-  cask=$(echo "$brew_info" | jq -c '.casks[0]')
+pkg_array=()
+while IFS= read -r p; do
+  [[ -n "$p" ]] && pkg_array+=("$p")
+done <<<"$pkgs"
 
-  local desc="" url="" current_version="" new_version=""
-  if [[ "$formulae" != "null" ]]; then
-    desc=$(echo "$formulae" | jq -r '.desc // ""')
-    url=$(echo "$formulae" | jq -r '.homepage // ""')
-    current_version=$(echo "$formulae" | jq -r '.installed[0].version // ""')
-    new_version=$(echo "$formulae" | jq -r '.versions.stable // ""')
-    local new_revision
-    new_revision=$(echo "$formulae" | jq -r '.revision // 0')
-    if ((new_revision > 0)); then
-      new_version+="_$new_revision"
-    fi
-  elif [[ "$cask" != "null" ]]; then
-    desc=$(echo "$cask" | jq -r '.desc // ""')
-    url=$(echo "$cask" | jq -r '.homepage // ""')
-    current_version=$(echo "$cask" | jq -r '.installed // ""')
-    new_version=$(echo "$cask" | jq -r '.version // ""')
-  fi
+brew_info=$("$brew" info --json=v2 "${pkg_array[@]}" 2>/dev/null)
+pkg_menuitems=$(echo "$brew_info" | jq '
+  [
+    (.formulae // [] | .[] | {
+      text: .name,
+      subtext: (.desc // ""),
+      badge: ((.installed[0].version // "") + " → " + (.versions.stable // "") + (if (.revision // 0) > 0 then "_" + (.revision | tostring) else "" end))
+    } + (if (.homepage // "") != "" then {click: ["/usr/bin/open", .homepage]} else {} end)),
+    (.casks // [] | .[] | {
+      text: .token,
+      subtext: (.desc // ""),
+      badge: ((.installed // "") + " → " + (.version // ""))
+    } + (if (.homepage // "") != "" then {click: ["/usr/bin/open", .homepage]} else {} end))
+  ]
+')
 
-  jq -n -c \
-    --arg name "$name" \
-    --arg desc "$desc" \
-    --arg badge "$current_version → $new_version" \
-    --arg url "$url" \
-    '{text: $name, subtext: $desc, badge: $badge}
-      + (if $url != "" then {click: ["/usr/bin/open", $url]} else {} end)'
-}
-
-export SHELL=/bin/bash
-export brew
-export -f get_pkg_menuitem
-
-pkg_menuitems=$(echo "$pkgs" | "$parallel" -k get_pkg_menuitem | jq -s '.')
+count=${#pkg_array[@]}
+tooltip="Homebrew: $count update$( ((count == 1)) || echo s ) available"
 
 jq -n \
   --arg upgrade "$brew_upgrade" \
+  --arg tooltip "$tooltip" \
   --argjson pkg_menus "$pkg_menuitems" \
   '{
     imagesymbol: "circle.fill",
     text: "",
+    tooltip: $tooltip,
     menus: ([
       {click: $upgrade, text: "Upgrade all", refresh: true},
       {text: "-"}
     ] + $pkg_menus)
   }'
 
-if [[ -n "$notifier" ]]; then
+prev_pkgs=""
+if [[ -f "$notified_file" ]]; then
+  prev_pkgs=$(<"$notified_file")
+fi
+if [[ -n "$notifier" && "$pkgs" != "$prev_pkgs" ]]; then
   "$notifier" \
     -group "homebrew-outdated-pkgs" \
     -title "Newer formula available" \
     -message "$pkgs" \
     -sound Glass \
     -sender com.apple.Terminal >/dev/null 2>&1
+  printf '%s' "$pkgs" >"$notified_file"
 fi
