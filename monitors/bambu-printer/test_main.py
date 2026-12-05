@@ -1,13 +1,13 @@
 import unittest
 
-from main import (
+from config import deep_merge_print
+from discovery import parse_ssdp_notify
+from render import (
     build_output,
     clean_job_name,
-    deep_merge_print,
     extract_ams_trays,
     format_remaining_minutes,
     format_temp,
-    parse_ssdp_notify,
 )
 
 
