@@ -49,9 +49,14 @@ const FEDEX_NUM_RE = /\b(\d{12}|\d{15}|\d{20})\b/g;
 const DHL_CONTEXT_RE = /\bdhl\b/i;
 const DHL_NUM_RE = /\b(\d{10}|[A-Z]{3}\d{7,15}|JD\d{18})\b/g;
 const URL_TRACKING_PARAM_RE =
-  /[?&](?:tracking_numbers?|tracknums?|tLabels|trackingId|tracking_id)=([0-9A-Z]{10,30})/gi;
+  /[?&](?:tracking_?numbers?|tracknums?|tLabels|tracking_?id)=([0-9A-Z]{10,30})/gi;
 const URL_ORDER_PARAM_RE = /[?&](?:order_number|orderNumber|orderId|order_id)=([A-Z0-9_-]{4,32})/i;
 const MAX_REDIRECT_PROBES = 3;
+const REDIRECT_PROBE_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+};
 
 function normalizeTrackingNumber(raw: string): string {
   return raw.replace(/[\s-]/g, "").toUpperCase();
@@ -124,6 +129,7 @@ function inferCarrierFromNumber(num: string, context = ""): string {
   if (/^9[2345]\d{18,22}$/.test(num)) return "USPS";
   if (/^(?:[CD]\d{14}|1LS[0-9A-Z]{12,16})$/i.test(num)) return "OnTrac";
   if (/lasership|ontrac/i.test(context)) return "OnTrac";
+  if (/tfesg|tforce/i.test(context)) return "TForce";
   if (/fedex/i.test(context)) return "FedEx";
   if (/dhl/i.test(context)) return "DHL";
   return "Carrier";
@@ -225,12 +231,21 @@ export async function resolveTrackingRedirects(
 
     probed++;
     try {
-      const resp = await fetchFn(link, {
+      let resp = await fetchFn(link, {
         method: "HEAD",
         redirect: "manual",
-        headers: { "User-Agent": "Mozilla/5.0" },
+        headers: REDIRECT_PROBE_HEADERS,
       });
-      const location = resp.headers.get("location");
+      let location = resp.headers.get("location");
+      if (!location) {
+        resp = await fetchFn(link, {
+          method: "GET",
+          redirect: "manual",
+          headers: REDIRECT_PROBE_HEADERS,
+        });
+        location = resp.headers.get("location");
+        await resp.body?.cancel?.();
+      }
       if (!location) continue;
       const resolvedUrl = new URL(location, link).toString();
       addAll(extractFromNarvarJwt(resolvedUrl));

@@ -59,6 +59,9 @@ export function toShip24CourierCode(carrier: string | null | undefined): string[
       return ["ontrac", "lasership"];
     case "dhl":
       return ["dhl"];
+    case "tforce":
+    case "tforce-finalmile":
+      return ["tforce-finalmile"];
     default:
       return undefined;
   }
@@ -72,6 +75,7 @@ export function prettyCourierName(codeOrName: string | null | undefined): string
   if (/^(ups|usps|dhl)$/i.test(v)) return v.toUpperCase();
   if (/^fedex$/i.test(v)) return "FedEx";
   if (/^(ontrac|lasership)$/i.test(v)) return "OnTrac";
+  if (/^tforce(-finalmile)?$/i.test(v)) return "TForce";
   return v;
 }
 
@@ -94,8 +98,11 @@ export function buildCarrierTrackingUrl(
       return `https://www.ontrac.com/tracking/?number=${num}`;
     case "dhl":
       return `https://www.dhl.com/global-en/home/tracking.html?tracking-id=${num}`;
+    case "tforce":
+    case "tforce-finalmile":
+      return `https://direct.tfesg.com/finalmiletrack/track/externalTracking.jsp?trackingNumber=${num}`;
     default:
-      return `https://www.ship24.com/tracking/${num}`;
+      return `https://www.ship24.com/tracking?p=${num}`;
   }
 }
 

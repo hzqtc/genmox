@@ -133,6 +133,29 @@ describe("extractWithRegex", () => {
       { trackingNumber: "385328397569", carrier: "FedEx", orderNumber: "US549594" },
     ]);
   });
+
+  it("falls back to GET when HEAD fails and extracts camelCase trackingNumber (e.g. Zara -> TForce)", async () => {
+    const fakeFetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: {
+            Location:
+              "https://direct.tfesg.com/finalmiletrack/track/externalTracking.jsp?trackingNumber=23141829889700100030",
+          },
+        })
+      );
+    const res = await resolveTrackingRedirects(
+      ["https://www.zara.com/integration/1/tracking/abc123"],
+      fakeFetch
+    );
+    expect(res).toEqual([{ trackingNumber: "23141829889700100030", carrier: "TForce" }]);
+    expect(fakeFetch).toHaveBeenCalledTimes(2);
+    expect((fakeFetch.mock.calls[0][1] as RequestInit).method).toBe("HEAD");
+    expect((fakeFetch.mock.calls[1][1] as RequestInit).method).toBe("GET");
+  });
 });
 
 describe("parseShippingEmail", () => {
