@@ -243,6 +243,7 @@
     [quitMenuItem setTarget:self];
     [self->statusMenu addItem:updateMenuItem];
     [self->statusMenu addItem:quitMenuItem];
+    [self->statusMenu update];
 
     id menuOpen = [jsonObject objectForKey:@"menuopen"];
     self->menuOpenCommand =
@@ -351,6 +352,15 @@
                                             xRadius:cornerRadius
                                             yRadius:cornerRadius];
         [path fill];
+        [[[NSColor labelColor] colorWithAlphaComponent:0.22] setStroke];
+        NSBezierPath *borderPath =
+            [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0.5, 0.5,
+                                                               size.width - 1.0,
+                                                               size.height - 1.0)
+                                            xRadius:cornerRadius - 0.5
+                                            yRadius:cornerRadius - 0.5];
+        borderPath.lineWidth = 1.0;
+        [borderPath stroke];
         [NSGraphicsContext restoreGraphicsState];
         NSImage *image = [[NSImage alloc] initWithSize:size];
         [image addRepresentation:rep];
@@ -398,14 +408,19 @@
         menuItem.state = NSControlStateValueOn;
       }
 
-      if ([submenuObjs isKindOfClass:[NSArray class]] &&
-          submenuObjs.count > 0) {
+      BOOL hasSubmenu =
+          [submenuObjs isKindOfClass:[NSArray class]] && submenuObjs.count > 0;
+      if (hasSubmenu) {
         NSMenu *submenu = [NSMenu new];
         NSArray<NSMenuItem *> *submenuItems = [self getMenuItems:submenuObjs];
         for (NSMenuItem *item in submenuItems) {
           [submenu addItem:item];
         }
         menuItem.submenu = submenu;
+      }
+
+      if (!menuCommand && !copyText && !hasSubmenu) {
+        menuItem.enabled = NO;
       }
     }
 
