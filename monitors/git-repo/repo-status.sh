@@ -72,11 +72,13 @@ repo_status() {
 
   insertions=$((ins1 + ins2))
   deletions=$((del1 + del2))
+  local untracked
+  untracked=$(git ls-files --others --exclude-standard 2>/dev/null | wc -l | tr -d ' ')
+  untracked=${untracked:-0}
 
   local cache_dir="/tmp/genmox-repo-cache"
   mkdir -p "$cache_dir"
-  local repo_key
-  repo_key=$(printf '%s' "$repo" | shasum | awk '{print $1}')
+  local repo_key="${repo//[^A-Za-z0-9_.-]/_}"
   local now
   now=$(date +%s)
 
@@ -132,9 +134,24 @@ repo_status() {
   local click=""
   local color=""
 
-  # text shows the sync status of remote branch
-  if ((insertions > 0 || deletions > 0)); then
-    text="$name: Uncommitted (+$insertions / -$deletions)"
+  # text shows uncommitted changes and remote sync status
+  if ((insertions > 0 || deletions > 0 || untracked > 0)); then
+    local diff_parts=()
+    if ((insertions > 0 || deletions > 0)); then
+      diff_parts+=("+$insertions / -$deletions")
+    fi
+    if ((untracked > 0)); then
+      diff_parts+=("$untracked untracked")
+    fi
+    local diff_summary="${diff_parts[0]}"
+    if ((${#diff_parts[@]} > 1)); then
+      diff_summary="${diff_parts[0]}, ${diff_parts[1]}"
+    fi
+    local sync_suffix=""
+    if [[ -n "$remote_branch" ]] && ((ahead > 0 || behind > 0)); then
+      sync_suffix=" · $ahead ahead / $behind behind"
+    fi
+    text="$name: Uncommitted ($diff_summary)$sync_suffix"
     color="#FF9E6D"
   elif [[ -n "$remote_branch" ]]; then
     if ((ahead > 0 || behind > 0)); then
