@@ -76,12 +76,17 @@ peer_menus=$(echo "$peers_json" | jq --argjson running "$is_running" '
   | if ($peers | length) > 0 then
       [{text: "-"}, {text: "Peers", sectionheader: true}]
       + ($peers | map(
+          ([
+            (if .ip != "" then {text: "Copy IP", subtext: .ip, copy: .ip} else empty end),
+            (if .name != "" then {text: "Copy hostname", subtext: .name, copy: .name} else empty end)
+          ]) as $sub |
           {
             text: .name,
-            imagecolor: (if $running and .online then "#66CC99" else "#909090" end)
+            imagecolor: (if $running and .online then "#66CC99" else "#636366" end),
+            badge: (if $running then (if .exit_node then "Exit Node" elif .online then "Online" else "Offline" end) else "Offline" end)
           }
-          + (if $running then {badge: (if .exit_node then "Exit Node" elif .online then "Online" else "Offline" end)} else {} end)
-          + (if .ip != "" then {subtext: .ip, copy: .ip} else {} end)
+          + (if .ip != "" then {subtext: .ip} else {} end)
+          + (if ($sub | length) > 0 then {submenus: $sub} else {} end)
         ))
     else
       []
@@ -104,7 +109,7 @@ Running)
 Stopped)
   symbol="network.slash"
   status_badge="Disconnected"
-  status_color="#909090"
+  status_color="#636366"
   subtext=""
   tooltip="Tailscale: Disconnected"
   up_click="$up_cmd"
