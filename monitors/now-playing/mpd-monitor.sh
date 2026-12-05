@@ -37,7 +37,7 @@ if [[ "$mpd_status" =~ \[(playing|paused)\] ]]; then
   title=$(echo "$mpd_status" | head -n 1)
   title=${title%.*} # remove file name extension
   title=${title#*/} # remove directory
-  progress=$(echo "$mpd_status" | grep -Eo "[0-9]{1,2}:[0-9]{2}/[0-9]{1,2}:[0-9]{2}" || true)
+  progress=$(echo "$mpd_status" | grep -Eo "[0-9]+:[0-9]{2}(:[0-9]{2})?/[0-9]+:[0-9]{2}(:[0-9]{2})?" || true)
   menu_text="$title $progress"
 
   # Current track position in playlist
@@ -51,42 +51,28 @@ else
   current_pos=0
 fi
 
-# Build playlist submenu items safely with jq
-playlist_items=()
-while IFS= read -r track; do
-  [[ -z "$track" ]] && continue
-  track_pos=$(echo "$track" | grep -Eo "\([0-9]+\)$" || true)
-  track_pos=${track_pos#(}
-  track_pos=${track_pos%)}
-  checked=false
-  if [[ "$current_pos" == "$track_pos" ]]; then
-    checked=true
-  fi
-  playlist_items+=("$(jq -n -c \
-    --arg mpc "$mpc" \
-    --arg pos "$track_pos" \
-    --arg text "${track%.*}" \
-    --argjson checked "$checked" \
-    '{click: [$mpc, "play", $pos], text: $text, checked: $checked}')")
-done < <("$mpc" playlist -f "%file% (%position%)")
+# Build playlist submenu items in a single jq invocation
+playlist_json=$("$mpc" playlist -f $'%position%\t%file%' | jq -R -s \
+  --arg mpc "$mpc" \
+  --arg cur "$current_pos" \
+  'split("\n") | map(select(length > 0)) | map(
+    split("\t") | {
+      click: [$mpc, "play", .[0]],
+      text: ((.[1] // "") | sub("\\.[^./]+$"; "")),
+      checked: (.[0] == $cur)
+    }
+  )')
+playlist_len=$(echo "$playlist_json" | jq 'length')
 
-playlist_len=${#playlist_items[@]}
-if ((playlist_len > 0)); then
-  playlist_json=$(printf "%s\n" "${playlist_items[@]}" | jq -s '.')
-else
-  playlist_json='[]'
-fi
-
-# Build "Add Tracks" submenu items safely with jq (handles spaces in dir names)
-add_items=("$(jq -n -c --arg mpc "$mpc" '{click: [$mpc, "add", "/"], text: "Add /"}')")
-while IFS= read -r dir; do
-  [[ -z "$dir" ]] && continue
-  add_items+=("$(jq -n -c \
-    --arg mpc "$mpc" \
-    --arg dir "$dir" \
-    '{click: [$mpc, "add", $dir], text: ("Add " + $dir)}')")
-done < <("$mpc" lsdir)
-add_json=$(printf "%s\n" "${add_items[@]}" | jq -s '.')
+# Build "Add Tracks" submenu items in a single jq invocation
+add_json=$("$mpc" lsdir | jq -R -s \
+  --arg mpc "$mpc" \
+  '[{click: [$mpc, "add", "/"], text: "Add /"}] + (
+    split("\n") | map(select(length > 0)) | map({
+      click: [$mpc, "add", .],
+      text: ("Add " + .)
+    })
+  )')
 
 repeat=false
 if echo "$mpd_status" | grep -Eoq "repeat: on"; then
