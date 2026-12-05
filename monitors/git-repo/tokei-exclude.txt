@@ -1,0 +1,19 @@
+# Files and directories excluded from primary language detection (passed to `tokei -e`).
+# One pattern per line; blank lines and # comments are ignored.
+
+# Lockfiles
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+uv.lock
+Cargo.lock
+go.sum
+Podfile.lock
+
+# Generated / vendor directories
+node_modules
+dist
+build
+vendor
+.venv
+__pycache__

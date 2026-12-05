@@ -4,6 +4,8 @@ export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 export parallel="parallel"
 export tokei="tokei"
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+export TOKEI_EXCLUDE_FILE="${TOKEI_EXCLUDE_FILE:-$script_dir/tokei-exclude.txt}"
 
 for cmd in git jq "$parallel" "$tokei"; do
   if ! command -v "$cmd" &>/dev/null; then
@@ -112,16 +114,28 @@ repo_status() {
     time_since_last_commit=$(format_duration "$seconds_since_last_commit")
   fi
 
-  # --- Code stats (cache primary language per HEAD commit) ---
+  # --- Code stats (cache primary language per HEAD commit + exclude config mtime) ---
   local lang_cache="$cache_dir/${repo_key}.lang"
-  local cached_sha=""
-  if [[ -n "$head_sha" && -f "$lang_cache" ]]; then
-    read -r cached_sha primary_lang <"$lang_cache"
+  local exclude_mtime=0
+  if [[ -f "${TOKEI_EXCLUDE_FILE:-}" ]]; then
+    exclude_mtime=$(stat -f %m "$TOKEI_EXCLUDE_FILE" 2>/dev/null || echo 0)
   fi
-  if [[ -z "$head_sha" || "$cached_sha" != "$head_sha" ]]; then
-    tokei_json=$($tokei . --output json \
-      -e package-lock.json -e yarn.lock -e pnpm-lock.yaml \
-      -e uv.lock -e Cargo.lock -e go.sum -e Podfile.lock)
+  local cache_key="${head_sha}:${exclude_mtime}"
+  local cached_key=""
+  if [[ -n "$head_sha" && -f "$lang_cache" ]]; then
+    read -r cached_key primary_lang <"$lang_cache"
+  fi
+  if [[ -z "$head_sha" || "$cached_key" != "$cache_key" ]]; then
+    local exclude_args=()
+    if [[ -f "${TOKEI_EXCLUDE_FILE:-}" ]]; then
+      while IFS= read -r pattern || [[ -n "$pattern" ]]; do
+        pattern="${pattern%%#*}"
+        pattern="${pattern#"${pattern%%[![:space:]]*}"}"
+        pattern="${pattern%"${pattern##*[![:space:]]}"}"
+        [[ -n "$pattern" ]] && exclude_args+=(-e "$pattern")
+      done <"$TOKEI_EXCLUDE_FILE"
+    fi
+    tokei_json=$($tokei . --output json "${exclude_args[@]}")
     primary_lang=$(echo "$tokei_json" |
       jq -r '
         del(.Total) | to_entries | map(select(.value.code > 0)) |
@@ -130,7 +144,7 @@ repo_status() {
         if length == 0 then "" else max_by(.value.code).key end
       ')
     if [[ -n "$head_sha" ]]; then
-      printf '%s %s\n' "$head_sha" "$primary_lang" >"$lang_cache"
+      printf '%s %s\n' "$cache_key" "$primary_lang" >"$lang_cache"
     fi
   fi
 
