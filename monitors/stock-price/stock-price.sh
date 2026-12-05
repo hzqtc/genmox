@@ -18,6 +18,33 @@ if [ ${#symbols[@]} -eq 0 ]; then
   exit 1
 fi
 
+LOGO_DIR="/tmp/genmox-stock-logos"
+mkdir -p "$LOGO_DIR"
+
+# Fetch and cache company logo PNG from Finnhub profile2 once per symbol
+ensure_logo() {
+  local symbol="$1"
+  local logo_file="${LOGO_DIR}/${symbol}.png"
+  if [[ -s "$logo_file" ]]; then
+    echo "$logo_file"
+    return
+  fi
+
+  local profile_url="https://finnhub.io/api/v1/stock/profile2?symbol=${symbol}"
+  local logo_url
+  logo_url=$(curl -sS --max-time 10 -H "X-Finnhub-Token: $API_KEY" "$profile_url" 2>/dev/null | jq -r '.logo // ""' 2>/dev/null || true)
+  if [[ -n "$logo_url" && "$logo_url" == http* ]]; then
+    local tmp_file="${logo_file}.tmp.$$"
+    if curl -sSL --max-time 10 "$logo_url" -o "$tmp_file" 2>/dev/null && [[ -s "$tmp_file" ]]; then
+      mv -f "$tmp_file" "$logo_file"
+      echo "$logo_file"
+      return
+    fi
+    rm -f "$tmp_file"
+  fi
+  echo ""
+}
+
 # Get stock quote and format into a json string
 stock_quote() {
   local symbol="$1"
@@ -25,11 +52,14 @@ stock_quote() {
   local url="https://finnhub.io/api/v1/quote?symbol=${symbol}"
   local json
   json=$(curl -sS --max-time 10 -H "X-Finnhub-Token: $API_KEY" "$url" 2>/dev/null)
+  local logo
+  logo=$(ensure_logo "$symbol")
 
   if [[ -n "$json" ]] && echo "$json" | jq -e '(.c | type) == "number" and .c > 0' &>/dev/null; then
-    echo "$json" | jq -c --arg symbol "$symbol" '{
+    echo "$json" | jq -c --arg symbol "$symbol" --arg logo "$logo" '{
       ok: true,
       symbol: $symbol,
+      logo: $logo,
       price: .c,
       change: (.d // 0),
       change_percent: (.dp // 0),
@@ -37,7 +67,7 @@ stock_quote() {
       prev_close: (.pc // 0)
     }'
   else
-    jq -n -c --arg symbol "$symbol" '{ok: false, symbol: $symbol}'
+    jq -n -c --arg symbol "$symbol" --arg logo "$logo" '{ok: false, symbol: $symbol, logo: $logo}'
   fi
 }
 
@@ -45,16 +75,19 @@ stock_quote() {
 quote_menu_item() {
   local json="$1"
 
-  local ok symbol price change change_percent open prev_close
+  local ok symbol logo price change change_percent open prev_close
   ok=$(echo "$json" | jq -r '.ok')
   symbol=$(echo "$json" | jq -r '.symbol')
+  logo=$(echo "$json" | jq -r '.logo // ""')
   local url="https://www.google.com/search?q=${symbol}+stock"
 
   if [[ "$ok" != "true" ]]; then
     jq -n -c \
       --arg symbol "$symbol" \
+      --arg logo "$logo" \
       --arg url "$url" \
-      '{click: ["/usr/bin/open", $url], text: ($symbol + " —"), subtext: "Quote unavailable", imagecolor: "#909090"}'
+      '{click: ["/usr/bin/open", $url], text: ($symbol + " —"), subtext: "Quote unavailable"}
+        + (if $logo != "" then {image: $logo} else {} end)'
     return
   fi
 
@@ -64,29 +97,32 @@ quote_menu_item() {
   open=$(echo "$json" | jq -r '.open')
   prev_close=$(echo "$json" | jq -r '.prev_close')
 
-  local quote subtext badge color
-  quote=$(printf "%s \$%.2f" "$symbol" "$price")
-  subtext=$(printf "Previous close: \$%.2f Open: \$%.2f" "$prev_close" "$open")
-  badge=$(printf "%+.2f (%+.2f%%)" "$change" "$change_percent")
-  if [[ "$change" == -* ]]; then
-    color="#FF9E6D"
+  local quote subtext badge
+  if [[ -n "$logo" ]]; then
+    quote=$(printf "\$%.2f" "$price")
+    subtext=$(printf "%s · Prev close: \$%.2f Open: \$%.2f" "$symbol" "$prev_close" "$open")
   else
-    color="#66CC99"
+    quote=$(printf "%s \$%.2f" "$symbol" "$price")
+    subtext=$(printf "Previous close: \$%.2f Open: \$%.2f" "$prev_close" "$open")
   fi
+  badge=$(printf "%+.2f (%+.2f%%)" "$change" "$change_percent")
 
   jq -n -c \
     --arg url "$url" \
     --arg text "$quote" \
     --arg subtext "$subtext" \
     --arg badge "$badge" \
-    --arg color "$color" \
-    '{click: ["/usr/bin/open", $url], text: $text, subtext: $subtext, badge: $badge, imagecolor: $color}'
+    --arg logo "$logo" \
+    '{click: ["/usr/bin/open", $url], text: $text, subtext: $subtext, badge: $badge}
+      + (if $logo != "" then {image: $logo} else {} end)'
 }
 
 # Export for parallel to use
 export SHELL=/bin/bash
+export -f ensure_logo
 export -f stock_quote
 export API_KEY
+export LOGO_DIR
 
 cache_file="/tmp/genmox-stock-cache.json"
 
@@ -117,16 +153,19 @@ done
 
 menu_items=$(printf "%s\n" "${menu_item_json[@]}" | jq -s '.')
 
-text=$(echo "${menu_item_json[0]}" | jq -r '.text')
-change=$(echo "${menu_item_json[0]}" | jq -r '.badge // ""')
-if [[ "$change" == -* ]]; then
-  symbol="chart.line.downtrend.xyaxis"
+first_symbol=$(echo "${quote_jsons[0]}" | jq -r '.symbol')
+first_price=$(echo "${quote_jsons[0]}" | jq -r '.price // ""')
+if [[ -n "$first_price" && "$first_price" != "null" ]]; then
+  bar_text=$(printf "%s \$%.2f" "$first_symbol" "$first_price")
 else
-  symbol="chart.line.uptrend.xyaxis"
+  bar_text=$(echo "${menu_item_json[0]}" | jq -r '.text')
 fi
+change=$(echo "${menu_item_json[0]}" | jq -r '.badge // ""')
+tooltip="${bar_text}${change:+ ($change)}"
+
 output=$(jq -n \
   --argjson menus "$menu_items" \
-  --arg text "$text" \
-  --arg symbol "$symbol" \
-  '{"menus": $menus, "text": $text, "imagesymbol": $symbol}')
+  --arg text "$bar_text" \
+  --arg tooltip "$tooltip" \
+  '{"menus": $menus, "text": $text, "tooltip": $tooltip}')
 printf '%s\n' "$output" | tee "$cache_file"
