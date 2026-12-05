@@ -22,7 +22,7 @@ if [[ -z "${WORKER_URL:-}" || -z "${API_TOKEN:-}" ]]; then
   exit 1
 fi
 
-resp=$(curl -sS -w "\n%{http_code}" \
+resp=$(curl -sS --max-time 15 -w "\n%{http_code}" \
   -H "Authorization: Bearer $API_TOKEN" \
   "${WORKER_URL%/}/shipments" 2>/dev/null)
 http_code=$(echo "$resp" | tail -n 1)
@@ -132,6 +132,11 @@ jq -n \
 
   def to_menu_item:
     (display_badge) as $badge |
+    ([
+      (if (.trackingUrl // "") != "" then {text: "Open tracking", click: ["/usr/bin/open", .trackingUrl]} else empty end),
+      (if (.trackingNumber // "") != "" then {text: "Copy tracking number", subtext: .trackingNumber, copy: .trackingNumber} else empty end),
+      (if (.orderNumber // "") != "" and .orderNumber != .trackingNumber then {text: "Copy order number", subtext: .orderNumber, copy: .orderNumber} else empty end)
+    ]) as $sub |
     {
       text: display_title,
       subtext: format_subtext,
@@ -144,7 +149,8 @@ jq -n \
       ),
       click: ["/usr/bin/open", .trackingUrl]
     }
-    + (if $badge != "" then {badge: $badge} else {} end);
+    + (if $badge != "" then {badge: $badge} else {} end)
+    + (if ($sub | length) > 0 then {submenus: $sub} else {} end);
 
   ($shipments | map(select(.status != "delivered"))) as $pending |
   ($shipments | map(select(.status == "delivered"))) as $delivered |
