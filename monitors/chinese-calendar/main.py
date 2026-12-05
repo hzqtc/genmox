@@ -1,5 +1,6 @@
 import json
 from datetime import datetime
+from urllib.parse import quote
 
 from zhdate import ZhDate  # type: ignore
 
@@ -88,19 +89,19 @@ def main():
                 "text": f"今天是：{lunar_year}年 {lunar_month}月{lunar_day}",
                 "badge": f"{zodiac_emoji} {zodiac}年",
                 "subtext": chinese_time(now),
-                "click": f"/usr/bin/open https://zh.wikipedia.org/wiki/{lunar_month}月{lunar_day}",
+                "click": ["/usr/bin/open", wiki_url(f"{lunar_month}月{lunar_day}")],
             },
             {
                 "text": festival_text,
                 "badge": f"{festival_month}月{festival_day}",
                 "subtext": festival_subtext,
-                "click": f"/usr/bin/open https://zh.wikipedia.org/wiki/{festival}",
+                "click": ["/usr/bin/open", wiki_url(festival)],
             },
             {
                 "text": solar_term_text,
                 "badge": f"{solar_term_month}月{solar_term_day}",
                 "subtext": solar_term_subtext,
-                "click": f"/usr/bin/open https://zh.wikipedia.org/wiki/{solar_term}",
+                "click": ["/usr/bin/open", wiki_url(solar_term)],
             },
         ],
     }
@@ -158,13 +159,22 @@ def chinese_time(dt: datetime) -> str:
     return f"{chinese_hour}时{ZH_NUMS[quarters]}刻"
 
 
+def wiki_url(title: str) -> str:
+    return f"https://zh.wikipedia.org/wiki/{quote(title)}"
+
+
 def next_festival(lunar_date: ZhDate) -> tuple[ZhDate, str]:
-    while (
-        lunar_date.lunar_month not in LUNAR_FESTIVALS
-        or lunar_date.lunar_day not in LUNAR_FESTIVALS[lunar_date.lunar_month]
-    ):
-        lunar_date += 1
-    return lunar_date, LUNAR_FESTIVALS[lunar_date.lunar_month][lunar_date.lunar_day]
+    while True:
+        if (
+            not lunar_date.leap_month
+            and lunar_date.lunar_month in LUNAR_FESTIVALS
+            and lunar_date.lunar_day in LUNAR_FESTIVALS[lunar_date.lunar_month]
+        ):
+            return lunar_date, LUNAR_FESTIVALS[lunar_date.lunar_month][lunar_date.lunar_day]
+        tomorrow = lunar_date + 1
+        if not tomorrow.leap_month and tomorrow.lunar_month == 1 and tomorrow.lunar_day == 1:
+            return lunar_date, "除夕"
+        lunar_date = tomorrow
 
 
 if __name__ == "__main__":
