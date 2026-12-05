@@ -108,13 +108,11 @@ The shipping monitor ([monitors/shipping/shipping-status.sh](monitors/shipping/s
 
 The Bambu Lab monitor ([monitors/bambu-printer/main.py](monitors/bambu-printer/main.py)) connects to your printer over local LAN MQTTS (port `8883`) to show live print progress, layer count, ETA, nozzle/bed/chamber temperatures, AMS filaments, and macOS finish/pause/failure notifications:
 
-1. On your printer screen, go to **Settings → WLAN** to find the **IP Address** and **Access Code**, and **Settings → Device** for the **Serial Number**.
-2. Create `monitors/bambu-printer/.env` (gitignored):
+1. On your printer screen, go to **Settings → LAN Only Mode** (or **WLAN**) for the **Access Code**, and **Settings → Device** for the **Serial Number**.
+2. Create `monitors/bambu-printer/.env` (gitignored) — the printer's LAN IP and name are auto-discovered via SSDP (UDP `2021`) and refreshed automatically if DHCP reassigns the IP:
    ```bash
-   BAMBU_IP="192.168.1.50"
    BAMBU_SERIAL="01P00A123456789"
    BAMBU_ACCESS_CODE="12345678"
-   BAMBU_NAME="Bambu P1S"   # optional
    ```
 3. Add the `Bambu printer` entry from [sample-genmox.json](sample-genmox.json) to `~/.config/genmox.json` (recommended `interval: 15`).
 

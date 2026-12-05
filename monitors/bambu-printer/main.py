@@ -6,7 +6,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import ssl
+import struct
 import subprocess
 import threading
 import time
@@ -21,6 +23,9 @@ STATE_FILE = SCRIPT_DIR / ".state.json"
 
 PUSHALL_INTERVAL_SECONDS = 300  # Bambu P1/A1 printers throttle pushall to once per 5 min
 DEFAULT_TIMEOUT_SECONDS = 5.0
+SSDP_MULTICAST_GROUP = "239.255.255.250"
+SSDP_PORT = 2021
+SSDP_TIMEOUT_SECONDS = 6.0
 
 SPEED_LEVELS = {
     1: "Silent",
@@ -167,6 +172,67 @@ def extract_ams_trays(print_data: dict[str, Any]) -> list[dict[str, Any]]:
                 }
             )
     return trays
+
+
+def parse_ssdp_notify(payload: str) -> dict[str, str]:
+    """Parse HTTP-style headers from a Bambu SSDP NOTIFY UDP packet."""
+    headers: dict[str, str] = {}
+    for line in payload.splitlines():
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        headers[k.strip().lower()] = v.strip()
+    return headers
+
+
+def discover_printer(
+    serial: str,
+    timeout: float = SSDP_TIMEOUT_SECONDS,
+) -> tuple[str | None, str | None]:
+    """Listen on UDP 2021 for Bambu SSDP NOTIFY packets matching `serial`.
+
+    Returns (ip, dev_name) if found, otherwise (None, None).
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, "SO_REUSEPORT"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        sock.bind(("", SSDP_PORT))
+        mreq = struct.pack(
+            "4sl", socket.inet_aton(SSDP_MULTICAST_GROUP), socket.INADDR_ANY
+        )
+        try:
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+        except OSError:
+            pass
+
+        deadline = time.time() + timeout
+        target_serial = serial.strip().upper()
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                break
+            sock.settimeout(remaining)
+            try:
+                data, addr = sock.recvfrom(4096)
+            except socket.timeout:
+                break
+            except OSError:
+                break
+            headers = parse_ssdp_notify(data.decode("utf-8", errors="replace"))
+            usn = headers.get("usn", "").strip().upper()
+            if usn != target_serial:
+                continue
+            ip = headers.get("location") or addr[0]
+            name = headers.get("devname.bambu.com") or None
+            if ip:
+                return ip, name
+    except OSError:
+        return None, None
+    finally:
+        sock.close()
+    return None, None
 
 
 def fetch_printer_report(
@@ -433,14 +499,12 @@ def build_output(
 
 def main() -> None:
     env = load_env()
-    ip = env.get("BAMBU_IP", "")
     serial = env.get("BAMBU_SERIAL", "")
     access_code = env.get("BAMBU_ACCESS_CODE", "")
-    printer_name = env.get("BAMBU_NAME", "Bambu Lab")
     port = int(env.get("BAMBU_PORT", "8883"))
     timeout = float(env.get("BAMBU_TIMEOUT", str(DEFAULT_TIMEOUT_SECONDS)))
 
-    if not ip or not serial or not access_code:
+    if not serial or not access_code:
         print(
             json.dumps(
                 {
@@ -449,7 +513,7 @@ def main() -> None:
                     "tooltip": "Bambu printer not configured",
                     "menus": [
                         {
-                            "text": "Set BAMBU_IP, BAMBU_SERIAL, BAMBU_ACCESS_CODE in monitors/bambu-printer/.env",
+                            "text": "Set BAMBU_SERIAL and BAMBU_ACCESS_CODE in monitors/bambu-printer/.env",
                             "imagecolor": "#FF9E6D",
                         }
                     ],
@@ -462,16 +526,52 @@ def main() -> None:
     cached_print = state.get("print") if isinstance(state.get("print"), dict) else {}
     last_pushall = float(state.get("last_pushall") or 0.0)
     prev_notified = str(state.get("last_notified_state") or "")
+    discovered_ip = str(state.get("discovered_ip") or "")
+    discovered_name = str(state.get("discovered_name") or "")
 
-    merged_print, new_pushall = fetch_printer_report(
-        ip=ip,
-        serial=serial,
-        access_code=access_code,
-        cached_print=cached_print,
-        last_pushall=last_pushall,
-        port=port,
-        timeout=timeout,
-    )
+    ip = env.get("BAMBU_IP") or discovered_ip
+    printer_name = env.get("BAMBU_NAME") or discovered_name or "Bambu Lab"
+
+    if not ip:
+        found_ip, found_name = discover_printer(serial)
+        if found_ip:
+            ip = found_ip
+            discovered_ip = found_ip
+            if found_name:
+                discovered_name = found_name
+                printer_name = env.get("BAMBU_NAME") or found_name
+
+    merged_print: dict[str, Any] | None = None
+    new_pushall = last_pushall
+    if ip:
+        merged_print, new_pushall = fetch_printer_report(
+            ip=ip,
+            serial=serial,
+            access_code=access_code,
+            cached_print=cached_print,
+            last_pushall=last_pushall,
+            port=port,
+            timeout=timeout,
+        )
+
+    # If the cached/configured IP failed, try SSDP discovery in case DHCP changed it
+    if merged_print is None:
+        found_ip, found_name = discover_printer(serial)
+        if found_name:
+            discovered_name = found_name
+            printer_name = env.get("BAMBU_NAME") or found_name
+        if found_ip and found_ip != ip:
+            ip = found_ip
+            discovered_ip = found_ip
+            merged_print, new_pushall = fetch_printer_report(
+                ip=ip,
+                serial=serial,
+                access_code=access_code,
+                cached_print=cached_print,
+                last_pushall=last_pushall,
+                port=port,
+                timeout=timeout,
+            )
 
     if merged_print is None:
         print(json.dumps(build_output(printer_name, None, online=False)))
@@ -486,6 +586,8 @@ def main() -> None:
             "print": merged_print,
             "last_pushall": new_pushall,
             "last_notified_state": new_notified,
+            "discovered_ip": discovered_ip or ip,
+            "discovered_name": discovered_name,
         }
     )
 
