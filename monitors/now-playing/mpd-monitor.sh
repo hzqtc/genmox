@@ -35,8 +35,9 @@ fi
 if [[ "$mpd_status" =~ \[(playing|paused)\] ]]; then
   status="${BASH_REMATCH[1]}"
   title=$(echo "$mpd_status" | head -n 1)
-  title=${title%.*} # remove file name extension
-  title=${title#*/} # remove directory
+  title=${title%.*}   # remove file name extension
+  title=${title#*/}   # remove directory
+  title=${title#* - } # remove Artist ("<artist> - <song>")
   progress=$(echo "$mpd_status" | grep -Eo "[0-9]+:[0-9]{2}(:[0-9]{2})?/[0-9]+:[0-9]{2}(:[0-9]{2})?" || true)
   menu_text="$title $progress"
 
