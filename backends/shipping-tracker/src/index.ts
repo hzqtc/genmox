@@ -7,7 +7,6 @@ import {
   parseAmazonEmail,
   upsertAmazonOrder,
 } from "./amazon";
-import { buildShipmentsIcs } from "./ics";
 import { type AiBinding, type EmailPayload, parseShippingEmail } from "./parser";
 import {
   type UnifiedShipment,
@@ -39,17 +38,11 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export function isAuthorized(req: Request, secret: string, allowQueryToken = false): boolean {
+export function isAuthorized(req: Request, secret: string): boolean {
   if (!secret) return false;
   const auth = req.headers.get("Authorization") ?? "";
-  if (auth.startsWith("Bearer ")) {
-    return constantTimeEqual(auth.slice(7), secret);
-  }
-  if (allowQueryToken) {
-    const token = new URL(req.url).searchParams.get("token") ?? "";
-    if (token) return constantTimeEqual(token, secret);
-  }
-  return false;
+  if (!auth.startsWith("Bearer ")) return false;
+  return constantTimeEqual(auth.slice(7), secret);
 }
 
 function amazonOrderToUnified(order: AmazonOrder): UnifiedShipment {
@@ -76,36 +69,6 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/health") {
       return jsonResponse({ ok: true });
-    }
-
-    if (request.method === "GET" && url.pathname === "/shipments.ics") {
-      if (!isAuthorized(request, env.API_TOKEN, true)) {
-        return jsonResponse({ error: "Unauthorized" }, 401);
-      }
-      try {
-        const [ship24List, amazonOrders] = await Promise.all([
-          env.SHIP24_API_KEY
-            ? listShip24Shipments(env.SHIP24_API_KEY, env.AMAZON_ORDERS)
-            : Promise.resolve([]),
-          env.AMAZON_ORDERS ? listAmazonOrders(env.AMAZON_ORDERS) : Promise.resolve([]),
-        ]);
-        const shipments: UnifiedShipment[] = [
-          ...ship24List,
-          ...amazonOrders.map(amazonOrderToUnified),
-        ];
-        const ics = buildShipmentsIcs(shipments);
-        return new Response(ics, {
-          status: 200,
-          headers: {
-            "Content-Type": "text/calendar; charset=utf-8",
-            "Content-Disposition": 'inline; filename="shipments.ics"',
-            "Cache-Control": "private, max-age=900",
-          },
-        });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to generate calendar";
-        return jsonResponse({ error: message }, 502);
-      }
     }
 
     if (request.method === "GET" && url.pathname === "/shipments") {

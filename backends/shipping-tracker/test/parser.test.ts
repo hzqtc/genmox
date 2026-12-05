@@ -7,7 +7,6 @@ import {
   parseAmazonEmail,
   upsertAmazonOrder,
 } from "../src/amazon";
-import { buildShipmentsIcs, parseDateToYmd } from "../src/ics";
 import worker from "../src/index";
 import {
   extractFromNarvarJwt,
@@ -406,79 +405,6 @@ describe("registerShip24Tracker", () => {
       fakeFetch
     );
     expect(res.status).toBe("already_exists");
-  });
-});
-
-describe("ICS calendar generation", () => {
-  it("parses ISO dates and human-readable ETAs into YYYYMMDD", () => {
-    const ref = new Date("2026-12-02T12:00:00Z"); // Wednesday
-    expect(parseDateToYmd("2026-11-24T10:31:31-08:00", ref)).toBe("20261124");
-    expect(parseDateToYmd("2026-12-04T15:30:00.000Z", ref)).toBe("20261204");
-    expect(parseDateToYmd("today", ref)).toBe("20261202");
-    expect(parseDateToYmd("tomorrow", ref)).toBe("20261203");
-    expect(parseDateToYmd("Friday", ref)).toBe("20261204");
-    expect(parseDateToYmd("Tue, Dec 8", ref)).toBe("20261208");
-  });
-
-  it("renders delivered packages on deliveredAt and pending packages on ETA", () => {
-    const ref = new Date("2026-12-02T12:00:00Z");
-    const ics = buildShipmentsIcs(
-      [
-        {
-          source: "ship24",
-          trackerId: "t1",
-          trackingNumber: "1Z123",
-          orderNumber: "ORD-1",
-          carrier: "UPS",
-          itemName: "Covert Vest",
-          store: "Arc'teryx",
-          status: "in_transit",
-          eta: "2026-12-04T15:30:00.000Z",
-          lastLocation: "Eagan, MN",
-          trackingUrl: "https://www.ups.com/track?tracknum=1Z123",
-          deliveredAt: null,
-          events: [],
-        },
-        {
-          source: "amazon",
-          trackerId: null,
-          trackingNumber: "113-4380994-5177056",
-          orderNumber: "113-4380994-5177056",
-          carrier: "Amazon",
-          itemName: "Shoes",
-          store: "Amazon",
-          status: "delivered",
-          eta: null,
-          lastLocation: null,
-          trackingUrl: "https://www.amazon.com/gp/your-account/order-details?orderID=113-4380994-5177056",
-          deliveredAt: "2026-12-01T18:00:00Z",
-          events: [],
-        },
-        {
-          source: "ship24",
-          trackerId: "t2",
-          trackingNumber: "9999999999",
-          orderNumber: null,
-          carrier: "FedEx",
-          itemName: "No ETA Yet",
-          store: null,
-          status: "pending",
-          eta: null,
-          lastLocation: null,
-          trackingUrl: "https://www.fedex.com/apps/fedextrack/?tracknumbers=9999999999",
-          deliveredAt: null,
-          events: [],
-        },
-      ],
-      ref
-    );
-
-    expect(ics).toContain("BEGIN:VCALENDAR\r\n");
-    expect(ics).toContain("DTSTART;VALUE=DATE:20261204\r\nDTEND;VALUE=DATE:20261205\r\n");
-    expect(ics).toContain("SUMMARY:📦 Covert Vest (Arc'teryx)\r\n");
-    expect(ics).toContain("DTSTART;VALUE=DATE:20261201\r\nDTEND;VALUE=DATE:20261202\r\n");
-    expect(ics).toContain("SUMMARY:✅ Shoes (Amazon)\r\n");
-    expect(ics).not.toContain("No ETA Yet");
   });
 });
 
