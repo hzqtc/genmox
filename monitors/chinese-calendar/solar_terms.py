@@ -1,6 +1,9 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import ephem  # type: ignore
+
+BEIJING_TZ = ZoneInfo("Asia/Shanghai")
 
 # 24节气的名称（按顺序）
 SOLAR_TERM_NAMES = [
@@ -37,10 +40,10 @@ def angle_diff(a: float, b: float) -> float:
 
 
 def solar_longitude(date) -> float:
+    # Apparent geocentric ecliptic longitude of date (accounts for precession/nutation)
     sun = ephem.Sun(date)
-    lon_heliocentric_deg = float(sun.hlong) * 180.0 / ephem.pi
-    lon_geocentric = (lon_heliocentric_deg + 180.0) % 360.0
-    return lon_geocentric
+    ecl = ephem.Ecliptic(sun, epoch=date)
+    return (float(ecl.lon) * 180.0 / ephem.pi) % 360.0
 
 
 def find_solar_term(year) -> dict:
@@ -62,35 +65,35 @@ def find_solar_term(year) -> dict:
                 break
             date += step
 
-        # Refine search by hour
+        # Refine search by hour (Sun moves ~0.042 deg/hour, so < 0.05 gets within ~1h)
         date = max(date - timedelta(days=1), start_date)
         step = timedelta(hours=1)
         while date < end_date:
-            if angle_diff(solar_longitude(date), target) < 0.5:
+            if angle_diff(solar_longitude(date), target) < 0.05:
                 break
             date += step
 
-        # Finally search by minute
+        # Finally search by minute in a +/- 60 minute window around the crossing
         step = timedelta(minutes=1)
+        window_start = max(date - timedelta(minutes=60), start_date)
+        best_date = date
         min_diff = 1e9
-        for i in range(60):
-            d = date + i * step
+        for i in range(121):
+            d = window_start + i * step
             diff = angle_diff(solar_longitude(d), target)
             if diff < min_diff:
                 min_diff = diff
-                date = d
+                best_date = d
 
-        results_utc[term] = date
+        results_utc[term] = best_date
 
-    # Convert to local time
-    local_now = datetime.now().astimezone()
-    offset = local_now.utcoffset()
-    results_local = {}
+    # Convert UTC timestamps to Beijing time (UTC+8, standard for Chinese solar terms)
+    results_beijing = {}
     for term, dt_utc in results_utc.items():
-        dt_local = dt_utc + offset  # type: ignore
-        results_local[term] = dt_local
+        dt_bj = dt_utc.replace(tzinfo=timezone.utc).astimezone(BEIJING_TZ).replace(tzinfo=None)
+        results_beijing[term] = dt_bj
 
-    return results_local
+    return results_beijing
 
 
 def next_solar_term(date: datetime) -> tuple[datetime, str]:

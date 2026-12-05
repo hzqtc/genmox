@@ -54,11 +54,16 @@ def main():
         festival_date.lunar_month, festival_date.leap_month
     )
     festival_day = format_lunar_day(festival_date.lunar_day)
+    festival_gregorian = festival_date.to_datetime()
+    festival_days_away = festival_date - lunar_date
     festival_text = (
         "今天是：" if festival_date == lunar_date else "下一个节日是："
     ) + festival
+    festival_date_str = f"{festival_gregorian.month}月{festival_gregorian.day}日"
     festival_subtext = (
-        f"{festival_date - lunar_date}天后" if festival_date - lunar_date > 0 else ""
+        f"{festival_date_str} · {festival_days_away}天后"
+        if festival_days_away > 0
+        else festival_date_str
     )
     if festival_date == lunar_date:
         summary += f" {festival}"
@@ -70,25 +75,29 @@ def main():
         solar_term_lunar_date.lunar_month, solar_term_lunar_date.leap_month
     )
     solar_term_day = format_lunar_day(solar_term_lunar_date.lunar_day)
+    solar_term_days_away = solar_term_lunar_date - lunar_date
     solar_term_text = (
         "今天是：" if solar_term_date == today else "下一个节气是："
     ) + solar_term
+    solar_term_date_str = f"{solar_term_date.month}月{solar_term_date.day}日"
     solar_term_subtext = (
-        f"{solar_term_lunar_date - lunar_date}天后"
-        if solar_term_lunar_date - lunar_date > 0
-        else ""
+        f"{solar_term_date_str} · {solar_term_days_away}天后"
+        if solar_term_days_away > 0
+        else solar_term_date_str
     )
     if solar_term_date == today:
         summary += f" {solar_term}"
 
+    shichen = chinese_time(now)
     msg = {
         "text": summary,
         "imagesymbol": "calendar",
+        "tooltip": f"{lunar_year}年 {lunar_month}月{lunar_day} · {zodiac_emoji} {zodiac}年 · {shichen}",
         "menus": [
             {
                 "text": f"今天是：{lunar_year}年 {lunar_month}月{lunar_day}",
                 "badge": f"{zodiac_emoji} {zodiac}年",
-                "subtext": chinese_time(now),
+                "subtext": shichen,
                 "click": ["/usr/bin/open", wiki_url(f"{lunar_month}月{lunar_day}")],
             },
             {
