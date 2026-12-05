@@ -104,6 +104,20 @@ The shipping monitor ([monitors/shipping/shipping-status.sh](monitors/shipping/s
    ```
    Then add the `Shipping status` entry from [sample-genmox.json](sample-genmox.json) to `~/.config/genmox.json` and restart GenMoX (`launchctl kickstart -k gui/$(id -u)/hzqtc.genmox`).
 
+## Bambu Lab Printer Monitor Setup
+
+The Bambu Lab monitor ([monitors/bambu-printer/main.py](monitors/bambu-printer/main.py)) connects to your printer over local LAN MQTTS (port `8883`) to show live print progress, layer count, ETA, nozzle/bed/chamber temperatures, AMS filaments, and macOS finish/pause/failure notifications:
+
+1. On your printer screen, go to **Settings → WLAN** to find the **IP Address** and **Access Code**, and **Settings → Device** for the **Serial Number**.
+2. Create `monitors/bambu-printer/.env` (gitignored):
+   ```bash
+   BAMBU_IP="192.168.1.50"
+   BAMBU_SERIAL="01P00A123456789"
+   BAMBU_ACCESS_CODE="12345678"
+   BAMBU_NAME="Bambu P1S"   # optional
+   ```
+3. Add the `Bambu printer` entry from [sample-genmox.json](sample-genmox.json) to `~/.config/genmox.json` (recommended `interval: 15`).
+
 ## Screenshots
 
 ### Now Playing Monitor

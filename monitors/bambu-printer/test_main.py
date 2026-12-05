@@ -1,0 +1,115 @@
+import unittest
+
+from main import (
+    build_output,
+    clean_job_name,
+    deep_merge_print,
+    extract_ams_trays,
+    format_remaining_minutes,
+    format_temp,
+)
+
+
+class TestBambuPrinterMonitor(unittest.TestCase):
+    def test_format_remaining_minutes(self):
+        self.assertEqual(format_remaining_minutes(0), "")
+        self.assertEqual(format_remaining_minutes(45), "45m")
+        self.assertEqual(format_remaining_minutes(60), "1h")
+        self.assertEqual(format_remaining_minutes(132), "2h 12m")
+
+    def test_format_temp(self):
+        self.assertEqual(format_temp(219.6, 220), "220°C / 220°C")
+        self.assertEqual(format_temp(25.2, 0), "25°C")
+        self.assertEqual(format_temp(None, 60), "")
+
+    def test_clean_job_name(self):
+        self.assertEqual(
+            clean_job_name({"subtask_name": "plate_1.gcode.3mf"}),
+            "plate_1",
+        )
+        self.assertEqual(
+            clean_job_name({"gcode_file": "/data/Metadata/Benchy.gcode"}),
+            "Benchy",
+        )
+
+    def test_deep_merge_print_preserves_prior_fields(self):
+        base = {"gcode_state": "RUNNING", "subtask_name": "Benchy.3mf", "total_layer_num": 200}
+        delta = {"mc_percent": 42, "layer_num": 84}
+        merged = deep_merge_print(base, delta)
+        self.assertEqual(merged["subtask_name"], "Benchy.3mf")
+        self.assertEqual(merged["total_layer_num"], 200)
+        self.assertEqual(merged["mc_percent"], 42)
+        self.assertEqual(merged["layer_num"], 84)
+
+    def test_extract_ams_trays(self):
+        trays = extract_ams_trays(
+            {
+                "ams": {
+                    "tray_now": "0",
+                    "ams": [
+                        {
+                            "id": "0",
+                            "tray": [
+                                {
+                                    "id": "0",
+                                    "tray_type": "PLA",
+                                    "tray_sub_brands": "PLA Basic",
+                                    "tray_color": "FF0000FF",
+                                    "remain": 80,
+                                },
+                                {"id": "1", "tray_type": ""},
+                                {
+                                    "id": "2",
+                                    "tray_type": "PETG",
+                                    "tray_color": "00FF00FF",
+                                },
+                            ],
+                        }
+                    ],
+                }
+            }
+        )
+        self.assertEqual(
+            trays,
+            [
+                {"label": "A1 · PLA Basic", "color": "#FF0000", "active": True},
+                {"label": "A3 · PETG", "color": "#00FF00", "active": False},
+            ],
+        )
+
+    def test_build_output_running(self):
+        out = build_output(
+            "P1S",
+            {
+                "gcode_state": "RUNNING",
+                "mc_percent": 42,
+                "mc_remaining_time": 72,
+                "layer_num": 84,
+                "total_layer_num": 200,
+                "subtask_name": "Gridfinity_Bin.gcode.3mf",
+                "nozzle_temper": 220,
+                "nozzle_target_temper": 220,
+                "bed_temper": 60,
+                "bed_target_temper": 60,
+                "spd_lvl": 2,
+                "wifi_signal": "-52dBm",
+            },
+            online=True,
+        )
+        self.assertEqual(out["imagesymbol"], "printer.fill")
+        self.assertEqual(out["text"], "42% · 1h 12m")
+        self.assertIn("Gridfinity_Bin", out["tooltip"])
+        job_menu = out["menus"][1]
+        self.assertEqual(job_menu["text"], "Gridfinity_Bin")
+        self.assertEqual(job_menu["subtext"], "Layer 84/200 · 1h 12m left")
+        self.assertEqual(job_menu["badge"], "42%")
+
+    def test_build_output_offline(self):
+        out = build_output("P1S", None, online=False)
+        self.assertEqual(out["imagesymbol"], "printer")
+        self.assertEqual(out["text"], "")
+        self.assertEqual(out["menus"][0]["badge"], "Offline")
+
+
+if __name__ == "__main__":
+    unittest.main()

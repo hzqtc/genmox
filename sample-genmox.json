@@ -58,5 +58,16 @@
     "name": "Tailscale",
     "command": "/path/to/monitors/tailscale/tailscale-status.sh",
     "interval": 10
+  },
+  {
+    "name": "Bambu printer",
+    "command": "/opt/homebrew/bin/uv",
+    "args": [
+      "--directory",
+      "/path/to/monitors/bambu-printer",
+      "run",
+      "main.py"
+    ],
+    "interval": 15
   }
 ]
