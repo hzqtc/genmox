@@ -119,9 +119,16 @@ repo_status() {
     read -r cached_sha primary_lang <"$lang_cache"
   fi
   if [[ -z "$head_sha" || "$cached_sha" != "$head_sha" ]]; then
-    tokei_json=$($tokei . --output json)
+    tokei_json=$($tokei . --output json \
+      -e package-lock.json -e yarn.lock -e pnpm-lock.yaml \
+      -e uv.lock -e Cargo.lock -e go.sum -e Podfile.lock)
     primary_lang=$(echo "$tokei_json" |
-      jq -r 'del(.Total) | to_entries | map(select(.value.code > 0)) | if length == 0 then "" else max_by(.value.code).key end')
+      jq -r '
+        del(.Total) | to_entries | map(select(.value.code > 0)) |
+        (map(select(.key | IN("JSON", "YAML", "TOML", "Markdown", "Plain Text", "XML", "SVG", "INI") | not))) as $code_langs |
+        (if ($code_langs | length) > 0 then $code_langs else . end) |
+        if length == 0 then "" else max_by(.value.code).key end
+      ')
     if [[ -n "$head_sha" ]]; then
       printf '%s %s\n' "$head_sha" "$primary_lang" >"$lang_cache"
     fi
@@ -219,9 +226,9 @@ menu_items=$(find "$DIR" -mindepth 1 -maxdepth 1 -type d -exec test -d '{}/.git'
 
 all_up_to_date=$(echo "$menu_items" | jq 'all(.[]; (.text | test("Up to date|No remote repo set")))')
 if [[ "$all_up_to_date" == "true" ]]; then
-  symbol="checkmark.icloud"
+  symbol="arrow.triangle.branch"
 else
-  symbol="arrow.trianglehead.2.clockwise.rotate.90.icloud"
+  symbol="arrow.triangle.pull"
 fi
 
 jq -n --arg symbol "$symbol" --argjson menus "$menu_items" \
