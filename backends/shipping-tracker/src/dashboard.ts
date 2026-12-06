@@ -1,5 +1,13 @@
 import type { UnifiedShipment } from "./ship24";
 
+export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="16" fill="#0f172a"/>
+  <path d="M32 14L49 23.5V40.5L32 50L15 40.5V23.5L32 14Z" fill="none" stroke="#66cc99" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M15 23.5L32 33L49 23.5M32 33V50M23.5 18.75L40.5 28.25" fill="none" stroke="#66cc99" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
+const FAVICON_LINK = `<link rel="icon" type="image/svg+xml" href="/favicon.svg">`;
+
 function escapeHtml(raw: string): string {
   return raw
     .replace(/&/g, "&amp;")
@@ -120,6 +128,7 @@ export function renderUnauthorizedHtml(): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+${FAVICON_LINK}
 <title>Packages — Unauthorized</title>
 <style>
   :root { color-scheme: light dark; }
@@ -172,6 +181,7 @@ export function renderDashboardHtml(shipments: UnifiedShipment[]): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+${FAVICON_LINK}
 <title>Packages</title>
 <style>
   :root {

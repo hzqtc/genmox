@@ -7,7 +7,7 @@ import {
   parseAmazonEmail,
   upsertAmazonOrder,
 } from "./amazon";
-import { renderDashboardHtml, renderUnauthorizedHtml } from "./dashboard";
+import { FAVICON_SVG, renderDashboardHtml, renderUnauthorizedHtml } from "./dashboard";
 import { type AiBinding, type EmailPayload, parseShippingEmail } from "./parser";
 import {
   type UnifiedShipment,
@@ -87,6 +87,16 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/health") {
       return jsonResponse({ ok: true });
+    }
+
+    if (request.method === "GET" && (url.pathname === "/favicon.svg" || url.pathname === "/favicon.ico")) {
+      return new Response(FAVICON_SVG, {
+        status: 200,
+        headers: {
+          "Content-Type": "image/svg+xml; charset=utf-8",
+          "Cache-Control": "public, max-age=604800",
+        },
+      });
     }
 
     if (request.method === "GET" && url.pathname === "/") {
