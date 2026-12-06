@@ -132,11 +132,18 @@ jq -n \
 
   def to_menu_item:
     (display_badge) as $badge |
+    (if .source == "ship24" then (.trackerId // "") else (.orderNumber // .trackingNumber // "") end) as $archive_id |
     ([
       (if (.trackingUrl // "") != "" then {text: "Open tracking", click: ["/usr/bin/open", .trackingUrl]} else empty end),
       (if (.trackingNumber // "") != "" then {text: "Copy tracking number", subtext: .trackingNumber, copy: .trackingNumber} else empty end),
       (if (.orderNumber // "") != "" and .orderNumber != .trackingNumber then {text: "Copy order number", subtext: .orderNumber, copy: .orderNumber} else empty end)
-    ]) as $sub |
+    ] + (
+      if .status == "delivered" and $archive_id != "" then
+        [{text: "-"}, {text: "Archive", click: [$archive_sh, (.source // "ship24"), $archive_id], refresh: true}]
+      else
+        []
+      end
+    )) as $sub |
     {
       text: display_title,
       subtext: format_subtext,

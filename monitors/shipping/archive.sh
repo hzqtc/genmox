@@ -11,7 +11,16 @@ if [[ -f "$env_file" ]]; then
 fi
 
 if [[ -n "${WORKER_URL:-}" && -n "${API_TOKEN:-}" ]]; then
-  curl -sS -X POST \
-    -H "Authorization: Bearer $API_TOKEN" \
-    "${WORKER_URL%/}/shipments/archive-delivered" >/dev/null 2>&1 || true
+  if [[ $# -ge 2 ]]; then
+    payload=$(jq -n --arg source "$1" --arg id "$2" '{source: $source, id: $id}')
+    curl -sS --max-time 15 -X POST \
+      -H "Authorization: Bearer $API_TOKEN" \
+      -H "Content-Type: application/json" \
+      -d "$payload" \
+      "${WORKER_URL%/}/shipments/archive" >/dev/null 2>&1 || true
+  else
+    curl -sS --max-time 15 -X POST \
+      -H "Authorization: Bearer $API_TOKEN" \
+      "${WORKER_URL%/}/shipments/archive-delivered" >/dev/null 2>&1 || true
+  fi
 fi
