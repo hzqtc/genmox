@@ -176,7 +176,7 @@ export function renderDashboardHtml(shipments: UnifiedShipment[]): string {
   }
   if (delivered.length > 0) {
     sections.push(
-      `<section data-section="delivered"><div class="section-head"><h2>Delivered</h2><button class="text-btn" type="button" data-archive-all>Archive all</button></div><div class="list">${delivered.map(renderCard).join("")}</div></section>`
+      `<section data-section="delivered"><div class="section-head"><h2>Delivered</h2><button class="refresh-btn" type="button" data-archive-all>Archive all</button></div><div class="list">${delivered.map(renderCard).join("")}</div></section>`
     );
   }
   if (sections.length === 0) {
@@ -285,23 +285,12 @@ ${FAVICON_LINK}
   }
   .section-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     margin: 0 2px 10px;
   }
   .section-head h2 { margin: 0; }
-  .text-btn {
-    appearance: none;
-    border: none;
-    background: none;
-    color: var(--muted);
-    font: inherit;
-    font-size: 12px;
-    padding: 0;
-    cursor: pointer;
-  }
-  .text-btn:hover { color: var(--text); text-decoration: underline; }
-  .text-btn:disabled, .chip:disabled { opacity: 0.5; cursor: default; }
+  .refresh-btn:disabled, .chip:disabled { opacity: 0.5; cursor: default; }
   .list {
     display: flex;
     flex-direction: column;
