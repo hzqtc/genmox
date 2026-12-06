@@ -185,40 +185,32 @@ def chinese_time(dt: datetime) -> str:
     return f"{chinese_hour}时{ZH_NUMS[quarters]}刻"
 
 
+# (max_lunar_day, SF Symbol, traditional Chinese moon phase name)
+MOON_PHASES = (
+    (1, "moonphase.new.moon", "朔月"),
+    (6, "moonphase.waxing.crescent", "蛾眉月"),
+    (9, "moonphase.first.quarter", "上弦月"),
+    (14, "moonphase.waxing.gibbous", "盈凸月"),
+    (16, "moonphase.full.moon", "望月"),
+    (21, "moonphase.waning.gibbous", "亏凸月"),
+    (24, "moonphase.last.quarter", "下弦月"),
+    (30, "moonphase.waning.crescent", "残月"),
+)
+
+
+def _moon_phase(lunar_day: int) -> tuple[str, str]:
+    for max_day, symbol, name in MOON_PHASES:
+        if lunar_day <= max_day:
+            return symbol, name
+    return MOON_PHASES[-1][1], MOON_PHASES[-1][2]
+
+
 def lunar_moon_symbol(lunar_day: int) -> str:
-    if lunar_day <= 1:
-        return "moonphase.new.moon"
-    if lunar_day <= 6:
-        return "moonphase.waxing.crescent"
-    if lunar_day <= 9:
-        return "moonphase.first.quarter"
-    if lunar_day <= 14:
-        return "moonphase.waxing.gibbous"
-    if lunar_day <= 16:
-        return "moonphase.full.moon"
-    if lunar_day <= 21:
-        return "moonphase.waning.gibbous"
-    if lunar_day <= 24:
-        return "moonphase.last.quarter"
-    return "moonphase.waning.crescent"
+    return _moon_phase(lunar_day)[0]
 
 
 def lunar_moon_phase_name(lunar_day: int) -> str:
-    if lunar_day <= 1:
-        return "朔月"
-    if lunar_day <= 6:
-        return "蛾眉月"
-    if lunar_day <= 9:
-        return "上弦月"
-    if lunar_day <= 14:
-        return "盈凸月"
-    if lunar_day <= 16:
-        return "望月"
-    if lunar_day <= 21:
-        return "亏凸月"
-    if lunar_day <= 24:
-        return "下弦月"
-    return "残月"
+    return _moon_phase(lunar_day)[1]
 
 
 def lunar_month_length(lunar_date: ZhDate) -> int:
