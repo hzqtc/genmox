@@ -127,7 +127,7 @@ def format_lunar_year(num: int) -> str:
     num = num - 1900 + 36
     tian = "甲乙丙丁戊己庚辛壬癸"
     di = "子丑寅卯辰巳午未申酉戌亥"
-    return "{}{}".format(tian[num % 10], di[num % 12])
+    return f"{tian[num % 10]}{di[num % 12]}"
 
 
 def format_lunar_month(num: int, leap: bool = False) -> str:
@@ -143,20 +143,20 @@ def format_lunar_month(num: int, leap: bool = False) -> str:
     elif num <= 10:
         lunar_month += ZH_NUMS[num]
     else:
-        lunar_month += "十{}".format(ZH_NUMS[num - 10])
+        lunar_month += f"十{ZH_NUMS[num - 10]}"
 
     return lunar_month
 
 
 def format_lunar_day(num: int) -> str:
     if num <= 10:
-        lunar_day = "初{}".format(ZH_NUMS[num])
+        lunar_day = f"初{ZH_NUMS[num]}"
     elif num < 20:
-        lunar_day = "十{}".format(ZH_NUMS[num - 10])
+        lunar_day = f"十{ZH_NUMS[num - 10]}"
     elif num == 20:
         lunar_day = "二十"
     elif num < 30:
-        lunar_day = "廿{}".format(ZH_NUMS[num - 20])
+        lunar_day = f"廿{ZH_NUMS[num - 20]}"
     else:
         lunar_day = "三十"
 
