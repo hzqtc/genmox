@@ -97,7 +97,7 @@ class TestBambuPrinterMonitor(unittest.TestCase):
             },
             online=True,
         )
-        self.assertEqual(out["imagesymbol"], "printer.fill")
+        self.assertEqual(out["imagesymbol"], "cube.fill")
         self.assertEqual(out["text"], "42% · 1h 12m")
         self.assertIn("Gridfinity_Bin", out["tooltip"])
         job_menu = out["menus"][1]
@@ -107,7 +107,7 @@ class TestBambuPrinterMonitor(unittest.TestCase):
 
     def test_build_output_offline(self):
         out = build_output("P1S", None, online=False)
-        self.assertEqual(out["imagesymbol"], "printer")
+        self.assertEqual(out["imagesymbol"], "cube.transparent")
         self.assertEqual(out["text"], "")
         self.assertEqual(out["menus"][0]["badge"], "Offline")
 

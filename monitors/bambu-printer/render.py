@@ -16,12 +16,12 @@ SPEED_LEVELS = {
 
 # Maps Bambu `gcode_state` -> (SF Symbol, status badge, indicator hex color).
 STATE_META = {
-    "RUNNING": ("printer.fill", "Printing", "#F2C94C"),
-    "PREPARE": ("printer.fill", "Preparing", "#F2C94C"),
+    "RUNNING": ("cube.fill", "Printing", "#F2C94C"),
+    "PREPARE": ("cube.fill", "Preparing", "#F2C94C"),
     "PAUSE": ("pause.circle.fill", "Paused", "#F2C94C"),
     "FINISH": ("checkmark.circle.fill", "Finished", "#66CC99"),
     "FAILED": ("exclamationmark.triangle.fill", "Failed", "#FF9E6D"),
-    "IDLE": ("printer", "Idle", "#66CC99"),
+    "IDLE": ("cube.transparent", "Idle", "#66CC99"),
 }
 
 
@@ -184,7 +184,7 @@ def build_output(
     """Build the GenMoX menu bar JSON payload from merged printer telemetry."""
     if not online or print_data is None:
         return {
-            "imagesymbol": "printer",
+            "imagesymbol": "cube.transparent",
             "text": "",
             "tooltip": f"{printer_name}: Offline",
             "menus": [
@@ -205,7 +205,7 @@ def build_output(
     total_layers = print_data.get("total_layer_num")
     job_name = clean_job_name(print_data)
 
-    symbol, badge, color = STATE_META.get(state, ("printer", state.title(), "#636366"))
+    symbol, badge, color = STATE_META.get(state, ("cube.transparent", state.title(), "#636366"))
 
     # Keep the menu bar compact: show progress only when actively printing or alerting.
     if state == "RUNNING":
