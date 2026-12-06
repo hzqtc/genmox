@@ -180,14 +180,19 @@ export function renderDashboardHtml(shipments: UnifiedShipment[]): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex, nofollow">
 ${FAVICON_LINK}
 <title>Packages</title>
 <style>
   :root {
+    color-scheme: light dark;
     --bg: #f6f7f9;
     --surface: #ffffff;
     --border: rgba(15, 23, 42, 0.08);
+    --shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     --text: #0f172a;
     --muted: #64748b;
     --chip-bg: #f1f5f9;
@@ -204,6 +209,7 @@ ${FAVICON_LINK}
       --bg: #0f1115;
       --surface: #171a21;
       --border: rgba(255, 255, 255, 0.08);
+      --shadow: none;
       --text: #f1f5f9;
       --muted: #94a3b8;
       --chip-bg: #222631;
@@ -277,6 +283,7 @@ ${FAVICON_LINK}
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
+    box-shadow: var(--shadow);
     border-radius: 14px;
     padding: 14px 16px;
   }
