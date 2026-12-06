@@ -90,8 +90,11 @@ fi
 # Record current statuses for active packages so future runs only alert on new transitions
 echo "$shipments" | jq -c 'map(select((.trackerId // .trackingNumber // "") != "") | {(.trackerId // .trackingNumber): .status}) | add // {}' >"$notified_file"
 
+today=$(date +%Y-%m-%d)
+
 jq -n \
   --arg symbol "$symbol" \
+  --arg today "$today" \
   --arg snapshot_tmp "$snapshot_file.tmp" \
   --arg snapshot "$snapshot_file" \
   --arg archive_sh "$archive_sh" \
@@ -102,7 +105,13 @@ jq -n \
 
   def format_eta:
     if . == null or . == "" then ""
-    elif test("^[0-9]{4}-[0-9]{2}-[0-9]{2}") then "ETA " + .[:10]
+    elif test("^[0-9]{4}-[0-9]{2}-[0-9]{2}") then
+      (.[:10]) as $ymd |
+      ((((($ymd + "T00:00:00Z") | fromdateiso8601) - (($today + "T00:00:00Z") | fromdateiso8601)) / 86400) | round) as $diff |
+      if $diff == 0 then "ETA \($ymd) (today)"
+      elif $diff == 1 then "ETA \($ymd) (tomorrow)"
+      elif $diff > 1 then "ETA \($ymd) (in \($diff) days)"
+      else "ETA \($ymd)" end
     else "ETA " + . end;
 
   def display_title:

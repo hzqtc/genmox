@@ -48,7 +48,33 @@ function formatDateShort(raw: string | null | undefined): string {
   return iso ? iso[1] : raw;
 }
 
-function renderCard(s: UnifiedShipment): string {
+function relativeDaysLabel(ymd: string, now: Date): string {
+  const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  const targetUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const diffDays = Math.round((targetUtc - todayUtc) / 86400000);
+  if (diffDays === 0) return "today";
+  if (diffDays === 1) return "tomorrow";
+  if (diffDays > 1) return `in ${diffDays} days`;
+  return "";
+}
+
+function formatEta(raw: string | null | undefined, now: Date): { text: string; isoDate: string } {
+  if (!raw) return { text: "", isoDate: "" };
+  const short = formatDateShort(raw);
+  const iso = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (iso) {
+    const rel = relativeDaysLabel(iso[1], now);
+    return {
+      text: rel ? `ETA ${short} (${rel})` : `ETA ${short}`,
+      isoDate: iso[1],
+    };
+  }
+  return { text: `ETA ${short}`, isoDate: "" };
+}
+
+function renderCard(s: UnifiedShipment, now: Date): string {
   const title = s.itemName || s.store || s.trackingNumber || "Package";
   const badge = s.store || s.carrier || "";
   const tone = statusTone(s.status);
@@ -66,8 +92,14 @@ function renderCard(s: UnifiedShipment): string {
   if (s.lastLocation) {
     metaParts.push(s.lastLocation);
   }
+  let etaHtml = "";
   if (s.status !== "delivered" && s.eta) {
-    metaParts.push(`ETA ${formatDateShort(s.eta)}`);
+    const eta = formatEta(s.eta, now);
+    if (eta.isoDate) {
+      etaHtml = ` · <span data-eta-date="${escapeHtml(eta.isoDate)}">${escapeHtml(eta.text)}</span>`;
+    } else if (eta.text) {
+      metaParts.push(eta.text);
+    }
   }
 
   const titleHtml = trackUrl
@@ -123,7 +155,7 @@ function renderCard(s: UnifiedShipment): string {
     </div>
     ${badgeHtml}
   </div>
-  <p class="meta">${escapeHtml(metaParts.join(" · "))}</p>
+  <p class="meta">${escapeHtml(metaParts.join(" · "))}${etaHtml}</p>
   ${actions.length > 0 ? `<div class="actions">${actions.join("")}</div>` : ""}
   ${eventsHtml}
 </article>`;
@@ -159,7 +191,10 @@ ${FAVICON_LINK}
 </html>`;
 }
 
-export function renderDashboardHtml(shipments: UnifiedShipment[]): string {
+export function renderDashboardHtml(
+  shipments: UnifiedShipment[],
+  now: Date = new Date()
+): string {
   const pending = shipments.filter((s) => s.status !== "delivered");
   const delivered = shipments.filter((s) => s.status === "delivered");
 
@@ -171,12 +206,12 @@ export function renderDashboardHtml(shipments: UnifiedShipment[]): string {
   const sections: string[] = [];
   if (pending.length > 0) {
     sections.push(
-      `<section><h2>In Progress</h2><div class="list">${pending.map(renderCard).join("")}</div></section>`
+      `<section><h2>In Progress</h2><div class="list">${pending.map((s) => renderCard(s, now)).join("")}</div></section>`
     );
   }
   if (delivered.length > 0) {
     sections.push(
-      `<section data-section="delivered"><div class="section-head"><h2>Delivered</h2><button class="refresh-btn" type="button" data-archive-all>Archive all</button></div><div class="list">${delivered.map(renderCard).join("")}</div></section>`
+      `<section data-section="delivered"><div class="section-head"><h2>Delivered</h2><button class="refresh-btn" type="button" data-archive-all>Archive all</button></div><div class="list">${delivered.map((s) => renderCard(s, now)).join("")}</div></section>`
     );
   }
   if (sections.length === 0) {
@@ -423,6 +458,19 @@ ${FAVICON_LINK}
   ${sections.join("")}
 </main>
 <script>
+// Recompute relative ETA labels using the visitor's local calendar date
+(function() {
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  for (const el of document.querySelectorAll("[data-eta-date]")) {
+    const ymd = el.getAttribute("data-eta-date") || "";
+    const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) continue;
+    const diff = Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - todayUtc) / 86400000);
+    const rel = diff === 0 ? "today" : diff === 1 ? "tomorrow" : diff > 1 ? "in " + diff + " days" : "";
+    el.textContent = rel ? "ETA " + ymd + " (" + rel + ")" : "ETA " + ymd;
+  }
+})();
 function getToken() {
   return new URLSearchParams(location.search).get("token") || "";
 }

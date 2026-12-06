@@ -7,6 +7,7 @@ import {
   parseAmazonEmail,
   upsertAmazonOrder,
 } from "../src/amazon";
+import { renderDashboardHtml } from "../src/dashboard";
 import worker from "../src/index";
 import {
   extractFromNarvarJwt,
@@ -544,5 +545,44 @@ describe("worker fetch handler", () => {
     });
     const remaining = await listAmazonOrders(kv);
     expect(remaining.map((o) => o.orderId)).toEqual(["111-2222222-3333333"]);
+
+    // Relative ETA labels on ISO dates
+    const relHtml = renderDashboardHtml(
+      [
+        {
+          source: "ship24",
+          trackerId: "t1",
+          trackingNumber: "1Z1",
+          orderNumber: null,
+          carrier: "UPS",
+          itemName: "Item A",
+          store: "Store",
+          status: "in_transit",
+          eta: "2026-12-07T18:00:00Z",
+          lastLocation: null,
+          trackingUrl: "https://example.com/1",
+          deliveredAt: null,
+          events: [],
+        },
+        {
+          source: "ship24",
+          trackerId: "t2",
+          trackingNumber: "1Z2",
+          orderNumber: null,
+          carrier: "USPS",
+          itemName: "Item B",
+          store: "Store",
+          status: "in_transit",
+          eta: "2026-12-10T21:00:00Z",
+          lastLocation: null,
+          trackingUrl: "https://example.com/2",
+          deliveredAt: null,
+          events: [],
+        },
+      ],
+      new Date("2026-12-06T12:00:00Z")
+    );
+    expect(relHtml).toContain("ETA 2026-12-07 (tomorrow)");
+    expect(relHtml).toContain("ETA 2026-12-10 (in 4 days)");
   });
 });
