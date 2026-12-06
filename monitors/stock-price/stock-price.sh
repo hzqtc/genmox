@@ -97,24 +97,38 @@ quote_menu_item() {
   open=$(echo "$json" | jq -r '.open')
   prev_close=$(echo "$json" | jq -r '.prev_close')
 
-  local quote subtext badge
+  local quote subtext arrow abs_change abs_pct change_str change_color
   if [[ -n "$logo" ]]; then
-    quote=$(printf "\$%.2f" "$price")
+    quote=$(printf "\$%.2f " "$price")
     subtext=$(printf "%s · Prev close: \$%.2f Open: \$%.2f" "$symbol" "$prev_close" "$open")
   else
-    quote=$(printf "%s \$%.2f" "$symbol" "$price")
+    quote=$(printf "%s \$%.2f " "$symbol" "$price")
     subtext=$(printf "Previous close: \$%.2f Open: \$%.2f" "$prev_close" "$open")
   fi
-  badge=$(printf "%+.2f (%+.2f%%)" "$change" "$change_percent")
+
+  abs_change="${change#-}"
+  abs_pct="${change_percent#-}"
+  if [[ "$change" == -* ]]; then
+    arrow="↓"
+    change_color="#E04F4F"
+  else
+    arrow="↑"
+    change_color="#2E9E5B"
+  fi
+  change_str=$(printf "%s\$%.2f (%.2f%%)" "$arrow" "$abs_change" "$abs_pct")
 
   jq -n -c \
     --arg url "$url" \
-    --arg text "$quote" \
+    --arg quote "$quote" \
+    --arg change_str "$change_str" \
+    --arg change_color "$change_color" \
     --arg subtext "$subtext" \
-    --arg badge "$badge" \
     --arg logo "$logo" \
-    '{click: ["/usr/bin/open", $url], text: $text, subtext: $subtext, badge: $badge}
-      + (if $logo != "" then {image: $logo} else {} end)'
+    '{
+      click: ["/usr/bin/open", $url],
+      text: [{text: $quote}, {text: $change_str, color: $change_color}],
+      subtext: $subtext
+    } + (if $logo != "" then {image: $logo} else {} end)'
 }
 
 # Export for parallel to use
@@ -158,10 +172,10 @@ first_price=$(echo "${quote_jsons[0]}" | jq -r '.price // ""')
 if [[ -n "$first_price" && "$first_price" != "null" ]]; then
   bar_text=$(printf "%s \$%.2f" "$first_symbol" "$first_price")
 else
-  bar_text=$(echo "${menu_item_json[0]}" | jq -r '.text')
+  bar_text="${first_symbol} —"
 fi
-change=$(echo "${menu_item_json[0]}" | jq -r '.badge // ""')
-tooltip="${bar_text}${change:+ ($change)}"
+change=$(echo "${menu_item_json[0]}" | jq -r 'if (.text | type) == "array" then (.text[1].text // "") else "" end')
+tooltip="${bar_text}${change:+ $change}"
 
 output=$(jq -n \
   --argjson menus "$menu_items" \
