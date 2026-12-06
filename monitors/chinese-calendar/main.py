@@ -1,10 +1,14 @@
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
+import ephem  # type: ignore
 from zhdate import ZhDate  # type: ignore
 
 import solar_terms
+
+BEIJING_TZ = ZoneInfo("Asia/Shanghai")
 
 LUNAR_FESTIVALS = {
     1: {
@@ -94,6 +98,7 @@ def main():
         summary += f" {solar_term}"
 
     shichen = chinese_time(now)
+    moon = moon_phase_info(lunar_date, now)
     msg = {
         "text": summary,
         "imagesymbol": lunar_moon_symbol(lunar_date.lunar_day),
@@ -104,6 +109,12 @@ def main():
                 "badge": f"{zodiac_emoji} {zodiac}年",
                 "subtext": shichen,
                 "click": ["/usr/bin/open", wiki_url(f"{lunar_month}月{lunar_day}")],
+            },
+            {
+                "text": f"月相：{moon['name']} ({moon['illumination']}%)",
+                "badge": f"第{moon['day']}/{moon['month_days']}天",
+                "subtext": f"下次新月 {moon['next_new']} · 满月 {moon['next_full']}",
+                "click": ["/usr/bin/open", wiki_url("月相")],
             },
             {
                 "text": festival_text,
@@ -189,6 +200,69 @@ def lunar_moon_symbol(lunar_day: int) -> str:
     if lunar_day <= 24:
         return "moonphase.last.quarter"
     return "moonphase.waning.crescent"
+
+
+def lunar_moon_phase_name(lunar_day: int) -> str:
+    if lunar_day <= 1:
+        return "朔月"
+    if lunar_day <= 6:
+        return "蛾眉月"
+    if lunar_day <= 9:
+        return "上弦月"
+    if lunar_day <= 14:
+        return "盈凸月"
+    if lunar_day <= 16:
+        return "望月"
+    if lunar_day <= 21:
+        return "亏凸月"
+    if lunar_day <= 24:
+        return "下弦月"
+    return "残月"
+
+
+def lunar_month_length(lunar_date: ZhDate) -> int:
+    """Return the number of days (29 or 30) in `lunar_date`'s lunar month."""
+    day29 = lunar_date + (29 - lunar_date.lunar_day)
+    next_day = day29 + 1
+    if (
+        next_day.lunar_month == lunar_date.lunar_month
+        and next_day.leap_month == lunar_date.leap_month
+    ):
+        return 30
+    return 29
+
+
+def moon_phase_info(lunar_date: ZhDate, now: datetime) -> dict[str, str | int]:
+    now_utc = (
+        now.astimezone(timezone.utc)
+        if now.tzinfo is not None
+        else now.astimezone().astimezone(timezone.utc)
+    )
+    ephem_now = ephem.Date(now_utc.replace(tzinfo=None))
+    moon = ephem.Moon(ephem_now)
+    illumination = round(float(moon.phase))
+
+    next_new_bj = (
+        ephem.next_new_moon(ephem_now)
+        .datetime()
+        .replace(tzinfo=timezone.utc)
+        .astimezone(BEIJING_TZ)
+    )
+    next_full_bj = (
+        ephem.next_full_moon(ephem_now)
+        .datetime()
+        .replace(tzinfo=timezone.utc)
+        .astimezone(BEIJING_TZ)
+    )
+
+    return {
+        "name": lunar_moon_phase_name(lunar_date.lunar_day),
+        "illumination": illumination,
+        "day": lunar_date.lunar_day,
+        "month_days": lunar_month_length(lunar_date),
+        "next_new": f"{next_new_bj.month}月{next_new_bj.day}日",
+        "next_full": f"{next_full_bj.month}月{next_full_bj.day}日",
+    }
 
 
 def wiki_url(title: str) -> str:

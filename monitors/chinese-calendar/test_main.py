@@ -34,6 +34,17 @@ class TestChineseCalendar(unittest.TestCase):
         self.assertEqual(main.lunar_moon_symbol(23), "moonphase.last.quarter")
         self.assertEqual(main.lunar_moon_symbol(27), "moonphase.waning.crescent")
 
+    def test_moon_phase_info(self):
+        dt = datetime(2026, 12, 6, 12, 0)
+        lunar = ZhDate.from_datetime(datetime(2026, 12, 6))
+        info = main.moon_phase_info(lunar, dt)
+        self.assertEqual(info["name"], "残月")
+        self.assertEqual(info["day"], lunar.lunar_day)
+        self.assertIn(info["month_days"], (29, 30))
+        self.assertTrue(0 <= info["illumination"] <= 100)
+        self.assertRegex(str(info["next_new"]), r"^\d+月\d+日$")
+        self.assertRegex(str(info["next_full"]), r"^\d+月\d+日$")
+
     def test_chinese_time(self):
         self.assertEqual(main.chinese_time(datetime(2026, 12, 5, 0, 0)), "子时五刻")
         self.assertEqual(main.chinese_time(datetime(2026, 12, 5, 12, 0)), "午时五刻")
