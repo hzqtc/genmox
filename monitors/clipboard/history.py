@@ -20,7 +20,7 @@ def empty_history() -> dict[str, Any]:
     return {
         "colors": {},
         "urls": [],
-        "directories": [],
+        "paths": [],
         "texts": [],
         "last_clipboard_hash": "",
     }
@@ -55,15 +55,14 @@ def load_history(path: str | None = None) -> dict[str, Any]:
             migrated["colors"] = colors
             return migrated
 
+        raw_paths = data.get("paths") if "paths" in data else data.get("directories")
         return {
             "colors": {
                 str(k): str(v)
                 for k, v in list((data.get("colors") or {}).items())[:MAX_PER_SECTION]
             },
             "urls": [str(u) for u in (data.get("urls") or [])[:MAX_PER_SECTION]],
-            "directories": [
-                str(d) for d in (data.get("directories") or [])[:MAX_PER_SECTION]
-            ],
+            "paths": [str(p) for p in (raw_paths or [])[:MAX_PER_SECTION]],
             "texts": [str(t) for t in (data.get("texts") or [])[:MAX_PER_SECTION]],
             "last_clipboard_hash": str(data.get("last_clipboard_hash") or ""),
         }
@@ -115,9 +114,9 @@ def merge_classified(
         MAX_PER_SECTION,
     )
 
-    new_dirs = _prepend_unique(
-        list(history.get("directories") or []),
-        list(classified.get("directories") or []),
+    new_paths = _prepend_unique(
+        list(history.get("paths") or []),
+        list(classified.get("paths") or []),
         MAX_PER_SECTION,
     )
 
@@ -131,7 +130,7 @@ def merge_classified(
     updated = {
         "colors": new_colors,
         "urls": new_urls,
-        "directories": new_dirs,
+        "paths": new_paths,
         "texts": new_texts,
         "last_clipboard_hash": clip_hash,
     }
@@ -143,17 +142,17 @@ def delete_item(
     section: str,
     key: str,
 ) -> dict[str, Any]:
-    """Remove a single entry from `section` (`colors`, `urls`, `directories`, or `texts`)."""
+    """Remove a single entry from `section` (`colors`, `urls`, `paths`, or `texts`)."""
     updated = {
         "colors": dict(history.get("colors") or {}),
         "urls": list(history.get("urls") or []),
-        "directories": list(history.get("directories") or []),
+        "paths": list(history.get("paths") or []),
         "texts": list(history.get("texts") or []),
         "last_clipboard_hash": str(history.get("last_clipboard_hash") or ""),
     }
     if section == "colors":
         updated["colors"].pop(key, None)
-    elif section in ("urls", "directories", "texts"):
+    elif section in ("urls", "paths", "texts"):
         updated[section] = [item for item in updated[section] if item != key]
     return updated
 

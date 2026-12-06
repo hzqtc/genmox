@@ -83,8 +83,8 @@ _DIR_TOKEN_RE = re.compile(
 _LINE_SUFFIX_RE = re.compile(r"(?::\d+(?:-\d+)?(?::\d+)?|#L\d+(?:-L?\d+)?)$", re.IGNORECASE)
 
 
-def normalize_directory(raw_text: str) -> str | None:
-    """Resolve an existing local directory path (or an existing file's parent directory)."""
+def normalize_path(raw_text: str) -> str | None:
+    """If `raw_text` is an existing local file or directory path, return its normalized path."""
     stripped = raw_text.strip()
     if not stripped or "\n" in stripped or "\r" in stripped:
         return None
@@ -106,53 +106,50 @@ def normalize_directory(raw_text: str) -> str | None:
     expanded = os.path.normpath(os.path.expanduser(stripped))
     if expanded == "/":
         return None
-    if os.path.isdir(expanded):
+    if os.path.exists(expanded):
         return expanded
-    if os.path.isfile(expanded):
-        parent = os.path.dirname(expanded)
-        return parent if parent and parent != "/" else None
     return None
 
 
-def extract_directories(text: str) -> list[str]:
-    """Extract and deduplicate normalized existing local directory paths from text."""
-    whole = normalize_directory(text)
+def extract_paths(text: str) -> list[str]:
+    """Extract and deduplicate normalized existing local file/directory paths from text."""
+    whole = normalize_path(text)
     if whole:
         return [whole]
 
-    # Mask URLs so URL path segments aren't mistaken for local directories
+    # Mask URLs so URL path segments aren't mistaken for local paths
     scrubbed = _URL_RE.sub(" ", text)
     seen: set[str] = set()
-    dirs: list[str] = []
+    paths: list[str] = []
     for match in _DIR_TOKEN_RE.finditer(scrubbed):
         candidate = match.group(1).rstrip(_TRAILING_PUNCT)
-        norm = normalize_directory(candidate)
+        norm = normalize_path(candidate)
         if norm and norm not in seen:
             seen.add(norm)
-            dirs.append(norm)
-    return dirs
+            paths.append(norm)
+    return paths
 
 
 def classify_clipboard(text: str) -> dict[str, object]:
-    """Classify clipboard text into colors, urls, directories, and/or general text."""
+    """Classify clipboard text into colors, urls, paths, and/or general text."""
     stripped = text.strip()
     if not stripped:
-        return {"colors": {}, "urls": [], "directories": [], "text": None}
+        return {"colors": {}, "urls": [], "paths": [], "text": None}
 
     colors = extract_colors(stripped)
     urls = extract_urls(stripped)
-    directories = extract_directories(stripped)
+    paths = extract_paths(stripped)
 
     # Only add to the general `text` section if the clipboard isn't solely a
-    # single color token, a single URL, or a single directory path.
-    is_only_directory = len(directories) == 1 and normalize_directory(stripped) == directories[0]
+    # single color token, a single URL, or a single local path.
+    is_only_path = len(paths) == 1 and normalize_path(stripped) == paths[0]
     is_only_url = len(urls) == 1 and normalize_url(stripped) == urls[0]
     is_only_color = len(colors) == 1 and next(iter(colors.keys())).strip() == stripped
 
-    other_text = None if (is_only_directory or is_only_url or is_only_color) else stripped
+    other_text = None if (is_only_path or is_only_url or is_only_color) else stripped
     return {
         "colors": colors,
         "urls": urls,
-        "directories": directories,
+        "paths": paths,
         "text": other_text,
     }

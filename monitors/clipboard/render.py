@@ -49,7 +49,7 @@ def _url_display(url: str) -> tuple[str, str]:
 def build_menu(history: dict[str, Any], script_path: str) -> str:
     colors: dict[str, str] = history.get("colors") or {}
     urls: list[str] = history.get("urls") or []
-    directories: list[str] = history.get("directories") or []
+    paths: list[str] = history.get("paths") or []
     texts: list[str] = history.get("texts") or []
 
     sections: list[list[dict[str, Any]]] = []
@@ -104,21 +104,24 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
             )
         sections.append(items)
 
-    if directories:
-        items = [{"text": "Directories", "sectionheader": True}]
-        for directory in directories:
-            short = _shorten_home(directory)
-            base = os.path.basename(directory.rstrip("/")) or directory
+    if paths:
+        items = [{"text": "Paths", "sectionheader": True}]
+        for path in paths:
+            short = _shorten_home(path)
+            base = os.path.basename(path.rstrip("/")) or path
+            is_dir = os.path.isdir(path)
+            finder_cmd = ["/usr/bin/open", path] if is_dir else ["/usr/bin/open", "-R", path]
+            finder_label = "Open in Finder" if is_dir else "Reveal in Finder"
             items.append(
                 {
                     "text": base,
                     "subtext": short,
-                    "tooltip": directory,
+                    "tooltip": path,
                     "submenus": [
-                        {"text": "Open in Finder", "click": ["/usr/bin/open", directory]},
-                        {"text": "Copy path", "subtext": short, "copy": directory},
+                        {"text": finder_label, "click": finder_cmd},
+                        {"text": "Copy path", "subtext": short, "copy": path},
                         {"text": "-"},
-                        _delete_submenu_item(script_path, "directories", directory),
+                        _delete_submenu_item(script_path, "paths", path),
                     ],
                 }
             )
@@ -147,7 +150,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
             menus.append({"text": "-"})
         menus.extend(section)
 
-    total = len(colors) + len(urls) + len(directories) + len(texts)
+    total = len(colors) + len(urls) + len(paths) + len(texts)
     if total == 0:
         menus = [{"text": "Clipboard history is empty"}]
     else:

@@ -13,9 +13,9 @@ from colors import (
 )
 from extractors import (
     classify_clipboard,
-    extract_directories,
+    extract_paths,
     extract_urls,
-    normalize_directory,
+    normalize_path,
     normalize_url,
 )
 from history import (
@@ -72,28 +72,28 @@ class TestClipboardMonitor(unittest.TestCase):
         urls = extract_urls("check https://example.com/a and https://example.com/a.")
         self.assertEqual(urls, ["https://example.com/a"])
 
-    def test_directory_normalization(self):
+    def test_path_normalization(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             norm = os.path.normpath(tmpdir)
-            self.assertEqual(normalize_directory(f'"{tmpdir}/"'), norm)
-            self.assertEqual(normalize_directory(f"file://{tmpdir}"), norm)
-            self.assertIsNone(normalize_directory("/definitely/does/not/exist/12345"))
-            self.assertIsNone(normalize_directory("plain text"))
+            self.assertEqual(normalize_path(f'"{tmpdir}/"'), norm)
+            self.assertEqual(normalize_path(f"file://{tmpdir}"), norm)
+            self.assertIsNone(normalize_path("/definitely/does/not/exist/12345"))
+            self.assertIsNone(normalize_path("plain text"))
             # Embedded directories inside larger text / shell commands
             self.assertEqual(
-                extract_directories(f"cd {tmpdir}/ && ls {tmpdir}."),
+                extract_paths(f"cd {tmpdir}/ && ls {tmpdir}."),
                 [norm],
             )
             self.assertEqual(
-                extract_directories(f"see https://example.com{tmpdir} and `{tmpdir}`"),
+                extract_paths(f"see https://example.com{tmpdir} and `{tmpdir}`"),
                 [norm],
             )
-            # Existing file path with :line-range resolves to its parent directory
+            # Existing file path with :line-range preserves the file path itself
             sample_file = os.path.join(tmpdir, "genmox.json")
             with open(sample_file, "w", encoding="utf-8") as f:
                 f.write("{}")
-            self.assertEqual(normalize_directory(f"{sample_file}:47-53"), norm)
-            self.assertEqual(extract_directories(f"open {sample_file}#L10-L20"), [norm])
+            self.assertEqual(normalize_path(f"{sample_file}:47-53"), os.path.normpath(sample_file))
+            self.assertEqual(extract_paths(f"open {sample_file}#L10-L20"), [os.path.normpath(sample_file)])
 
     def test_classify_clipboard(self):
         c_url = classify_clipboard("https://example.com/page?utm_medium=social")
@@ -128,31 +128,37 @@ class TestClipboardMonitor(unittest.TestCase):
 
     def test_build_menu_sections_submenus_and_delete(self):
         long_text = "This is a very long copied text snippet that should be truncated in the menu item title."
-        hist = {
-            "colors": {"#ff9e6d": "#ff9e6d"},
-            "urls": ["https://example.com/docs"],
-            "directories": ["/tmp"],
-            "texts": [long_text],
-            "last_clipboard_hash": "h1",
-        }
-        out = json.loads(build_menu(hist, "/path/main.py"))
-        self.assertEqual(out["imagesymbol"], "doc.on.clipboard")
+        with tempfile.NamedTemporaryFile() as tmpfile:
+            hist = {
+                "colors": {"#ff9e6d": "#ff9e6d"},
+                "urls": ["https://example.com/docs"],
+                "paths": [tmpfile.name],
+                "texts": [long_text],
+                "last_clipboard_hash": "h1",
+            }
+            out = json.loads(build_menu(hist, "/path/main.py"))
+            self.assertEqual(out["imagesymbol"], "doc.on.clipboard")
 
-        headers = [m["text"] for m in out["menus"] if m.get("sectionheader")]
-        self.assertEqual(headers, ["Colors", "URLs", "Directories", "Text"])
-        self.assertEqual(out["menus"][-1]["text"], "Clear all")
+            headers = [m["text"] for m in out["menus"] if m.get("sectionheader")]
+            self.assertEqual(headers, ["Colors", "URLs", "Paths", "Text"])
+            self.assertEqual(out["menus"][-1]["text"], "Clear all")
 
-        # Every data item has a Delete submenu entry
-        data_items = [m for m in out["menus"] if "submenus" in m]
-        self.assertEqual(len(data_items), 4)
-        for item in data_items:
-            self.assertEqual(item["submenus"][-1]["text"], "Delete")
-            self.assertEqual(item["submenus"][-1]["click"][2], "--delete")
+            # Every data item has a Delete submenu entry
+            data_items = [m for m in out["menus"] if "submenus" in m]
+            self.assertEqual(len(data_items), 4)
+            for item in data_items:
+                self.assertEqual(item["submenus"][-1]["text"], "Delete")
+                self.assertEqual(item["submenus"][-1]["click"][2], "--delete")
 
-        # Text item has truncated preview and full text in tooltip
-        text_item = data_items[3]
-        self.assertTrue(text_item["text"].endswith("…"))
-        self.assertEqual(text_item["tooltip"], long_text)
+            # File path uses `open -R` to reveal and select in Finder
+            path_item = data_items[2]
+            self.assertEqual(path_item["submenus"][0]["text"], "Reveal in Finder")
+            self.assertEqual(path_item["submenus"][0]["click"], ["/usr/bin/open", "-R", tmpfile.name])
+
+            # Text item has truncated preview and full text in tooltip
+            text_item = data_items[3]
+            self.assertTrue(text_item["text"].endswith("…"))
+            self.assertEqual(text_item["tooltip"], long_text)
 
         # Verify extract_colors still works
         self.assertEqual(extract_colors("coral")["coral"].lower(), "#ff7f50")
