@@ -16,9 +16,11 @@
     "interval": 300
   },
   {
-    "name": "Clipboard color strings",
-    "command": "/path/to/monitors/clipboard-color/clip_color.py",
-    "interval": 1
+    "name": "Clipboard",
+    "command": "/opt/homebrew/bin/python3",
+    "args": ["/path/to/monitors/clipboard/main.py"],
+    "interval": 1,
+    "pause_when_open": true
   },
   {
     "name": "Git repos",

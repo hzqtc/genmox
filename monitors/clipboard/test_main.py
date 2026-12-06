@@ -118,7 +118,7 @@ class TestClipboardMonitor(unittest.TestCase):
             "texts": [long_text],
             "last_clipboard_hash": "h1",
         }
-        out = json.loads(build_menu(hist, "/path/clip_color.py"))
+        out = json.loads(build_menu(hist, "/path/main.py"))
         self.assertEqual(out["imagesymbol"], "doc.on.clipboard")
 
         headers = [m["text"] for m in out["menus"] if m.get("sectionheader")]

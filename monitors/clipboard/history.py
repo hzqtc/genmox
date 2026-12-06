@@ -8,7 +8,7 @@ import os
 import sys
 from typing import Any
 
-HISTORY_FILE = ".clip-color-history"
+HISTORY_FILE = ".clipboard-history"
 MAX_PER_SECTION = 6
 
 

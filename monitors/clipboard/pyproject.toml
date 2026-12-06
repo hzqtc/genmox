@@ -1,0 +1,6 @@
+[project]
+name = "clipboard"
+version = "0.1.0"
+description = "GenMoX general clipboard monitor (colors, URLs, directories, and text)"
+requires-python = ">=3.12"
+dependencies = []
