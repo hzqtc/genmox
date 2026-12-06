@@ -521,5 +521,28 @@ describe("worker fetch handler", () => {
     expect(html).toContain("USB-C &lt;Hub&gt;");
     expect(html).toContain("ETA Dec 10");
     expect(html).toContain("Shoes");
+    expect(html).toContain('data-archive-id="111-2222222-4444444"');
+    expect(html).toContain("Archive all");
+
+    // Archive single delivered Amazon order via POST /shipments/archive
+    const archRes = await worker.fetch(
+      new Request("https://example.com/shipments/archive", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer topsecret",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ source: "amazon", id: "111-2222222-4444444" }),
+      }),
+      env
+    );
+    expect(archRes.status).toBe(200);
+    expect(await archRes.json()).toEqual({
+      archived: true,
+      source: "amazon",
+      id: "111-2222222-4444444",
+    });
+    const remaining = await listAmazonOrders(kv);
+    expect(remaining.map((o) => o.orderId)).toEqual(["111-2222222-3333333"]);
   });
 });

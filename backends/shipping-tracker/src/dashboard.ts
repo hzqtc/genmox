@@ -92,6 +92,14 @@ function renderCard(s: UnifiedShipment): string {
       `<a class="chip chip-link" href="${escapeHtml(trackUrl)}" target="_blank" rel="noopener noreferrer">Track ↗</a>`
     );
   }
+  if (s.status === "delivered") {
+    const archiveId = s.source === "ship24" ? s.trackerId : (s.orderNumber || s.trackingNumber);
+    if (archiveId) {
+      actions.push(
+        `<button class="chip chip-archive" type="button" data-archive-source="${escapeHtml(s.source)}" data-archive-id="${escapeHtml(archiveId)}">Archive</button>`
+      );
+    }
+  }
 
   let eventsHtml = "";
   if (s.events && s.events.length > 0) {
@@ -168,7 +176,7 @@ export function renderDashboardHtml(shipments: UnifiedShipment[]): string {
   }
   if (delivered.length > 0) {
     sections.push(
-      `<section><h2>Delivered</h2><div class="list">${delivered.map(renderCard).join("")}</div></section>`
+      `<section data-section="delivered"><div class="section-head"><h2>Delivered</h2><button class="text-btn" type="button" data-archive-all>Archive all</button></div><div class="list">${delivered.map(renderCard).join("")}</div></section>`
     );
   }
   if (sections.length === 0) {
@@ -275,6 +283,25 @@ ${FAVICON_LINK}
     letter-spacing: 0.06em;
     color: var(--muted);
   }
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin: 0 2px 10px;
+  }
+  .section-head h2 { margin: 0; }
+  .text-btn {
+    appearance: none;
+    border: none;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    padding: 0;
+    cursor: pointer;
+  }
+  .text-btn:hover { color: var(--text); text-decoration: underline; }
+  .text-btn:disabled, .chip:disabled { opacity: 0.5; cursor: default; }
   .list {
     display: flex;
     flex-direction: column;
@@ -407,17 +434,98 @@ ${FAVICON_LINK}
   ${sections.join("")}
 </main>
 <script>
+function getToken() {
+  return new URLSearchParams(location.search).get("token") || "";
+}
+function updateSummary() {
+  const pending = document.querySelectorAll('section:not([data-section="delivered"]) .card').length;
+  const delivered = document.querySelectorAll('section[data-section="delivered"] .card').length;
+  const el = document.querySelector(".summary");
+  if (el) {
+    el.textContent = pending + delivered === 0
+      ? "No active packages"
+      : pending + " in progress · " + delivered + " delivered";
+  }
+  if (delivered === 0) {
+    const sec = document.querySelector('section[data-section="delivered"]');
+    if (sec) sec.remove();
+  }
+  if (pending + delivered === 0 && !document.querySelector(".empty")) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "No active packages right now.";
+    document.querySelector("main").appendChild(empty);
+  }
+}
 document.addEventListener("click", async (e) => {
-  const btn = e.target.closest("button[data-copy]");
-  if (!btn) return;
-  const val = btn.getAttribute("data-copy");
-  if (!val) return;
-  try {
-    await navigator.clipboard.writeText(val);
-    const orig = btn.innerHTML;
-    btn.textContent = "Copied!";
-    setTimeout(() => { btn.innerHTML = orig; }, 1200);
-  } catch {}
+  const copyBtn = e.target.closest("button[data-copy]");
+  if (copyBtn) {
+    const val = copyBtn.getAttribute("data-copy");
+    if (!val) return;
+    try {
+      await navigator.clipboard.writeText(val);
+      const orig = copyBtn.innerHTML;
+      copyBtn.textContent = "Copied!";
+      setTimeout(() => { copyBtn.innerHTML = orig; }, 1200);
+    } catch {}
+    return;
+  }
+
+  const archiveBtn = e.target.closest("button[data-archive-id]");
+  if (archiveBtn) {
+    const source = archiveBtn.getAttribute("data-archive-source");
+    const id = archiveBtn.getAttribute("data-archive-id");
+    if (!source || !id) return;
+    archiveBtn.disabled = true;
+    archiveBtn.textContent = "Archiving…";
+    try {
+      const tok = getToken();
+      const res = await fetch("/shipments/archive", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(tok ? { Authorization: "Bearer " + tok } : {}),
+        },
+        body: JSON.stringify({ source, id }),
+      });
+      if (res.ok) {
+        const card = archiveBtn.closest(".card");
+        if (card) card.remove();
+        updateSummary();
+      } else {
+        archiveBtn.disabled = false;
+        archiveBtn.textContent = "Archive";
+      }
+    } catch {
+      archiveBtn.disabled = false;
+      archiveBtn.textContent = "Archive";
+    }
+    return;
+  }
+
+  const archiveAllBtn = e.target.closest("button[data-archive-all]");
+  if (archiveAllBtn) {
+    archiveAllBtn.disabled = true;
+    archiveAllBtn.textContent = "Archiving…";
+    try {
+      const tok = getToken();
+      const res = await fetch("/shipments/archive-delivered", {
+        method: "POST",
+        headers: tok ? { Authorization: "Bearer " + tok } : {},
+      });
+      if (res.ok) {
+        const sec = document.querySelector('section[data-section="delivered"]');
+        if (sec) sec.remove();
+        updateSummary();
+      } else {
+        archiveAllBtn.disabled = false;
+        archiveAllBtn.textContent = "Archive all";
+      }
+    } catch {
+      archiveAllBtn.disabled = false;
+      archiveAllBtn.textContent = "Archive all";
+    }
+  }
 });
 </script>
 </body>

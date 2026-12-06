@@ -1,6 +1,7 @@
 import {
   type AmazonOrder,
   type KvLike,
+  archiveAmazonOrder,
   archiveDeliveredAmazonOrders,
   isAmazonEmail,
   listAmazonOrders,
@@ -143,8 +144,37 @@ export default {
       }
     }
 
+    if (request.method === "POST" && url.pathname === "/shipments/archive") {
+      if (!isAuthorized(request, env.API_TOKEN, true)) {
+        return jsonResponse({ error: "Unauthorized" }, 401);
+      }
+      let body: { source?: string; id?: string };
+      try {
+        body = (await request.json()) as { source?: string; id?: string };
+      } catch {
+        return jsonResponse({ error: "Invalid JSON body" }, 400);
+      }
+      const source = body.source ?? "";
+      const id = (body.id ?? "").trim();
+      if (!id || (source !== "ship24" && source !== "amazon")) {
+        return jsonResponse({ error: "Invalid source or id" }, 400);
+      }
+      if (source === "ship24") {
+        if (!env.SHIP24_API_KEY) {
+          return jsonResponse({ error: "SHIP24_API_KEY not configured" }, 500);
+        }
+        const ok = await archiveShip24Tracker(env.SHIP24_API_KEY, id);
+        return jsonResponse({ archived: ok, source, id }, ok ? 200 : 502);
+      }
+      if (!env.AMAZON_ORDERS) {
+        return jsonResponse({ error: "AMAZON_ORDERS KV binding not configured" }, 500);
+      }
+      const ok = await archiveAmazonOrder(env.AMAZON_ORDERS, id);
+      return jsonResponse({ archived: ok, source, id });
+    }
+
     if (request.method === "POST" && url.pathname === "/shipments/archive-delivered") {
-      if (!isAuthorized(request, env.API_TOKEN)) {
+      if (!isAuthorized(request, env.API_TOKEN, true)) {
         return jsonResponse({ error: "Unauthorized" }, 401);
       }
       const archivedShip24: string[] = [];

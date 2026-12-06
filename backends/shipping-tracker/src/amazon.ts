@@ -337,6 +337,12 @@ export async function listAmazonOrders(kv: KvLike): Promise<AmazonOrder[]> {
   return orders;
 }
 
+export async function archiveAmazonOrder(kv: KvLike, orderId: string): Promise<boolean> {
+  if (!orderId) return false;
+  await kv.delete(`${ORDER_PREFIX}${orderId}`);
+  return true;
+}
+
 export async function archiveDeliveredAmazonOrders(kv: KvLike): Promise<string[]> {
   const orders = await listAmazonOrders(kv);
   const archived: string[] = [];
