@@ -80,8 +80,11 @@ _DIR_TOKEN_RE = re.compile(
 )
 
 
+_LINE_SUFFIX_RE = re.compile(r"(?::\d+(?:-\d+)?(?::\d+)?|#L\d+(?:-L?\d+)?)$", re.IGNORECASE)
+
+
 def normalize_directory(raw_text: str) -> str | None:
-    """If `raw_text` is a single existing local directory path, return its normalized path."""
+    """Resolve an existing local directory path (or an existing file's parent directory)."""
     stripped = raw_text.strip()
     if not stripped or "\n" in stripped or "\r" in stripped:
         return None
@@ -94,6 +97,9 @@ def normalize_directory(raw_text: str) -> str | None:
     if stripped.startswith("file://"):
         stripped = stripped[len("file://") :]
 
+    # Strip editor/terminal line-number suffixes like `:47-53` or `#L10-L20`
+    stripped = _LINE_SUFFIX_RE.sub("", stripped)
+
     if not (stripped.startswith("/") or stripped.startswith("~")):
         return None
 
@@ -102,6 +108,9 @@ def normalize_directory(raw_text: str) -> str | None:
         return None
     if os.path.isdir(expanded):
         return expanded
+    if os.path.isfile(expanded):
+        parent = os.path.dirname(expanded)
+        return parent if parent and parent != "/" else None
     return None
 
 

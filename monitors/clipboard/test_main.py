@@ -88,6 +88,12 @@ class TestClipboardMonitor(unittest.TestCase):
                 extract_directories(f"see https://example.com{tmpdir} and `{tmpdir}`"),
                 [norm],
             )
+            # Existing file path with :line-range resolves to its parent directory
+            sample_file = os.path.join(tmpdir, "genmox.json")
+            with open(sample_file, "w", encoding="utf-8") as f:
+                f.write("{}")
+            self.assertEqual(normalize_directory(f"{sample_file}:47-53"), norm)
+            self.assertEqual(extract_directories(f"open {sample_file}#L10-L20"), [norm])
 
     def test_classify_clipboard(self):
         c_url = classify_clipboard("https://example.com/page?utm_medium=social")
