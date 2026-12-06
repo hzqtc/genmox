@@ -87,7 +87,7 @@ fi
 case "$status" in
 playing) image_symbol="play.fill" ;;
 paused) image_symbol="pause.fill" ;;
-*) image_symbol="stop.fill" ;;
+*) image_symbol="music.note" ;;
 esac
 
 jq -n \
