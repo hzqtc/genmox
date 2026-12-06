@@ -83,6 +83,16 @@ function amazonOrderToUnified(order: AmazonOrder): UnifiedShipment {
   };
 }
 
+async function loadAllShipments(env: Env): Promise<UnifiedShipment[]> {
+  const [ship24List, amazonOrders] = await Promise.all([
+    env.SHIP24_API_KEY
+      ? listShip24Shipments(env.SHIP24_API_KEY, env.AMAZON_ORDERS)
+      : Promise.resolve([]),
+    env.AMAZON_ORDERS ? listAmazonOrders(env.AMAZON_ORDERS) : Promise.resolve([]),
+  ]);
+  return [...ship24List, ...amazonOrders.map(amazonOrderToUnified)];
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -106,17 +116,7 @@ export default {
         return htmlResponse(renderUnauthorizedHtml(), 401);
       }
       try {
-        const [ship24List, amazonOrders] = await Promise.all([
-          env.SHIP24_API_KEY
-            ? listShip24Shipments(env.SHIP24_API_KEY, env.AMAZON_ORDERS)
-            : Promise.resolve([]),
-          env.AMAZON_ORDERS ? listAmazonOrders(env.AMAZON_ORDERS) : Promise.resolve([]),
-        ]);
-        const shipments: UnifiedShipment[] = [
-          ...ship24List,
-          ...amazonOrders.map(amazonOrderToUnified),
-        ];
-        return htmlResponse(renderDashboardHtml(shipments));
+        return htmlResponse(renderDashboardHtml(await loadAllShipments(env)));
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to load shipments";
         return jsonResponse({ error: message }, 502);
@@ -128,17 +128,7 @@ export default {
         return jsonResponse({ error: "Unauthorized" }, 401);
       }
       try {
-        const [ship24List, amazonOrders] = await Promise.all([
-          env.SHIP24_API_KEY
-            ? listShip24Shipments(env.SHIP24_API_KEY, env.AMAZON_ORDERS)
-            : Promise.resolve([]),
-          env.AMAZON_ORDERS ? listAmazonOrders(env.AMAZON_ORDERS) : Promise.resolve([]),
-        ]);
-        const shipments: UnifiedShipment[] = [
-          ...ship24List,
-          ...amazonOrders.map(amazonOrderToUnified),
-        ];
-        return jsonResponse({ shipments });
+        return jsonResponse({ shipments: await loadAllShipments(env) });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to fetch shipments";
         return jsonResponse({ error: message }, 502);

@@ -107,6 +107,13 @@ export function buildCarrierTrackingUrl(
   }
 }
 
+function toUtcIso(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  if (Number.isNaN(ms)) return null;
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 function splitReference(ref: string | null | undefined): { store: string | null; itemName: string | null } {
   if (!ref) return { store: null, itemName: null };
   const trimmed = ref.trim();
@@ -352,7 +359,7 @@ export async function listShip24Shipments(
         lastLocation: latestEv?.location ?? null,
         trackingUrl: buildCarrierTrackingUrl(carrier, trackingNumber),
         deliveredAt,
-        updatedAt: latestEv?.occurrenceDatetime ?? null,
+        updatedAt: toUtcIso(latestEv?.occurrenceDatetime),
         events: events.slice(0, 5),
       };
     })
