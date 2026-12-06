@@ -28,7 +28,7 @@ if [[ -z "$pkgs" ]]; then
   jq -n \
     --arg cleanup "$brew_cleanup" \
     '{
-      imagesymbol: "circle",
+      imagesymbol: "mug",
       text: "",
       tooltip: "Homebrew: Up to date",
       menus: [
@@ -68,7 +68,7 @@ jq -n \
   --arg tooltip "$tooltip" \
   --argjson pkg_menus "$pkg_menuitems" \
   '{
-    imagesymbol: "circle.fill",
+    imagesymbol: "mug.fill",
     text: "",
     tooltip: $tooltip,
     menus: ([
