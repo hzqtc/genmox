@@ -276,7 +276,6 @@
     NSString *menuItemImageColor = [menuObj objectForKey:@"imagecolor"];
     NSString *menuItemSubtitle = [menuObj objectForKey:@"subtext"];
     NSString *menuItemBadge = [menuObj objectForKey:@"badge"];
-    NSString *menuItemTooltip = [menuObj objectForKey:@"tooltip"];
     id menuItemCommandValue = [menuObj objectForKey:@"click"];
     NSString *menuItemCopy = [menuObj objectForKey:@"copy"];
     NSString *menuItemKeyboard = [menuObj objectForKey:@"keyboard"];
@@ -397,10 +396,6 @@
       if ([menuItemBadge isKindOfClass:[NSString class]] &&
           menuItemBadge.length > 0) {
         menuItem.badge = [[NSMenuItemBadge alloc] initWithString:menuItemBadge];
-      }
-      if ([menuItemTooltip isKindOfClass:[NSString class]] &&
-          menuItemTooltip.length > 0) {
-        menuItem.toolTip = menuItemTooltip;
       }
 
       Command *menuCommand =

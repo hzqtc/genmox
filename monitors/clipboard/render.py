@@ -93,7 +93,6 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                 {
                     "text": title,
                     "subtext": subtext,
-                    "tooltip": url,
                     "submenus": [
                         {"text": "Open", "click": ["/usr/bin/open", url]},
                         {"text": "Copy URL", "subtext": _truncate(url, 48), "copy": url},
@@ -116,7 +115,6 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                 {
                     "text": base,
                     "subtext": short,
-                    "tooltip": path,
                     "submenus": [
                         {"text": finder_label, "click": finder_cmd},
                         {"text": "Copy path", "subtext": short, "copy": path},
@@ -134,7 +132,6 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
             items.append(
                 {
                     "text": preview,
-                    "tooltip": txt,
                     "submenus": [
                         {"text": "Copy", "copy": txt},
                         {"text": "-"},
