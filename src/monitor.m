@@ -264,7 +264,13 @@
       continue;
     }
     NSDictionary *menuObj = (NSDictionary *)itemObj;
-    NSString *menuItemTitle = [menuObj objectForKey:@"text"];
+    id menuItemTitleObj = [menuObj objectForKey:@"text"];
+    NSString *menuItemTitle =
+        [menuItemTitleObj isKindOfClass:[NSString class]] ? menuItemTitleObj
+                                                          : nil;
+    NSArray *menuItemTitleSpans =
+        [menuItemTitleObj isKindOfClass:[NSArray class]] ? menuItemTitleObj
+                                                         : nil;
     NSString *menuItemTitleColor = [menuObj objectForKey:@"textcolor"];
     NSString *menuItemImagePath = [menuObj objectForKey:@"image"];
     NSString *menuItemImageColor = [menuObj objectForKey:@"imagecolor"];
@@ -279,33 +285,45 @@
     BOOL isSectionHeader = [[menuObj objectForKey:@"sectionheader"] boolValue];
 
     NSMenuItem *menuItem = nil;
-    if ([menuItemTitle isKindOfClass:[NSString class]] &&
-        [menuItemTitle isEqualToString:@"-"]) {
+    if (menuItemTitle != nil && [menuItemTitle isEqualToString:@"-"]) {
       menuItem = [NSMenuItem separatorItem];
-    } else if (isSectionHeader &&
-               [menuItemTitle isKindOfClass:[NSString class]] &&
+    } else if (isSectionHeader && menuItemTitle != nil &&
                menuItemTitle.length > 0) {
       menuItem = [NSMenuItem sectionHeaderWithTitle:menuItemTitle];
-    } else if ([menuItemTitle isKindOfClass:[NSString class]] &&
-               menuItemTitle.length > 0) {
+    } else if ((menuItemTitle != nil && menuItemTitle.length > 0) ||
+               (menuItemTitleSpans != nil && menuItemTitleSpans.count > 0)) {
       NSString *keyEq =
           [menuItemKeyboard isKindOfClass:[NSString class]] ? menuItemKeyboard
                                                             : @"";
-      menuItem = [[NSMenuItem alloc] initWithTitle:menuItemTitle
-                                            action:nil
-                                     keyEquivalent:keyEq];
-      if ([menuItemTitleColor isKindOfClass:[NSString class]] &&
-          menuItemTitleColor.length > 0) {
-        NSDictionary *attributes = @{
-          NSForegroundColorAttributeName :
-              [self colorFromHexString:menuItemTitleColor],
-          NSFontAttributeName :
-              [NSFont systemFontOfSize:[NSFont systemFontSize]]
-        };
+      if (menuItemTitleSpans != nil) {
+        NSString *plainTitle = @"";
         NSAttributedString *attributedTitle =
-            [[NSAttributedString alloc] initWithString:menuItemTitle
-                                            attributes:attributes];
+            [self attributedStringFromSpans:menuItemTitleSpans
+                                  plainText:&plainTitle];
+        if (plainTitle.length == 0) {
+          continue;
+        }
+        menuItem = [[NSMenuItem alloc] initWithTitle:plainTitle
+                                              action:nil
+                                       keyEquivalent:keyEq];
         menuItem.attributedTitle = attributedTitle;
+      } else {
+        menuItem = [[NSMenuItem alloc] initWithTitle:menuItemTitle
+                                              action:nil
+                                       keyEquivalent:keyEq];
+        if ([menuItemTitleColor isKindOfClass:[NSString class]] &&
+            menuItemTitleColor.length > 0) {
+          NSDictionary *attributes = @{
+            NSForegroundColorAttributeName :
+                [self colorFromHexString:menuItemTitleColor],
+            NSFontAttributeName :
+                [NSFont menuFontOfSize:0]
+          };
+          NSAttributedString *attributedTitle =
+              [[NSAttributedString alloc] initWithString:menuItemTitle
+                                              attributes:attributes];
+          menuItem.attributedTitle = attributedTitle;
+        }
       }
       if ([menuItemImagePath isKindOfClass:[NSString class]] &&
           menuItemImagePath.length > 0) {
@@ -463,6 +481,42 @@
       [self monitorRoutine];
     }
   });
+}
+
+- (NSAttributedString *)attributedStringFromSpans:(NSArray *)spans
+                                        plainText:(NSString **)outPlainText {
+  NSMutableAttributedString *result = [[NSMutableAttributedString alloc] init];
+  NSMutableString *plain = [NSMutableString string];
+  NSFont *font = [NSFont menuFontOfSize:0];
+
+  for (id obj in spans) {
+    if (![obj isKindOfClass:[NSDictionary class]]) {
+      continue;
+    }
+    NSDictionary *span = (NSDictionary *)obj;
+    NSString *text = [span objectForKey:@"text"];
+    if (![text isKindOfClass:[NSString class]] || text.length == 0) {
+      continue;
+    }
+    [plain appendString:text];
+
+    NSMutableDictionary *attrs =
+        [NSMutableDictionary dictionaryWithObject:font
+                                           forKey:NSFontAttributeName];
+    NSString *colorHex = [span objectForKey:@"color"];
+    if ([colorHex isKindOfClass:[NSString class]] && colorHex.length > 0) {
+      attrs[NSForegroundColorAttributeName] =
+          [self colorFromHexString:colorHex];
+    }
+    NSAttributedString *part =
+        [[NSAttributedString alloc] initWithString:text attributes:attrs];
+    [result appendAttributedString:part];
+  }
+
+  if (outPlainText != NULL) {
+    *outPlainText = [plain copy];
+  }
+  return result;
 }
 
 - (NSColor *)colorFromHexString:(NSString *)hexString {
