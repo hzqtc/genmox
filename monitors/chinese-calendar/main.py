@@ -108,7 +108,7 @@ def main():
                 "text": f"月相：{moon['name']} ({moon['illumination']}%)",
                 "badge": f"第{moon['day']}/{moon['month_days']}天",
                 "subtext": f"下次新月 {moon['next_new']} · 满月 {moon['next_full']}",
-                "click": ["/usr/bin/open", wiki_url("月相")],
+                "click": ["/usr/bin/open", "https://www.timeanddate.com/moon/phases/"],
             },
             {"text": "-"},
             {
