@@ -11,7 +11,8 @@ from urllib.parse import urlsplit
 
 from colors import format_hsl, format_rgb
 
-MAX_PREVIEW_LEN = 48
+MAX_PREVIEW_LEN = 44
+MAX_SUBTEXT_LEN = 44
 
 
 def _truncate(text: str, max_len: int = MAX_PREVIEW_LEN) -> str:
@@ -19,6 +20,15 @@ def _truncate(text: str, max_len: int = MAX_PREVIEW_LEN) -> str:
     if len(single_line) <= max_len:
         return single_line
     return single_line[: max_len - 1].rstrip() + "…"
+
+
+def _truncate_middle(text: str, max_len: int = MAX_SUBTEXT_LEN) -> str:
+    single_line = re.sub(r"\s+", " ", text).strip()
+    if len(single_line) <= max_len:
+        return single_line
+    head = (max_len - 1) // 2
+    tail = max_len - 1 - head
+    return f"{single_line[:head]}…{single_line[-tail:]}"
 
 
 def _shorten_home(path: str) -> str:
@@ -42,8 +52,8 @@ def _url_display(url: str) -> tuple[str, str]:
     parts = urlsplit(url)
     host = parts.netloc.removeprefix("www.")
     tail = (parts.path or "") + (f"?{parts.query}" if parts.query else "")
-    title = _truncate(f"{host}{tail}" if tail else host, 44)
-    return title, _truncate(url, 60)
+    title = _truncate(f"{host}{tail}" if tail else host, MAX_PREVIEW_LEN)
+    return title, _truncate(url, MAX_SUBTEXT_LEN)
 
 
 def build_menu(history: dict[str, Any], script_path: str) -> str:
@@ -95,7 +105,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                     "subtext": subtext,
                     "submenus": [
                         {"text": "Open", "click": ["/usr/bin/open", url]},
-                        {"text": "Copy URL", "subtext": _truncate(url, 48), "copy": url},
+                        {"text": "Copy URL", "subtext": _truncate(url, MAX_SUBTEXT_LEN), "copy": url},
                         {"text": "-"},
                         _delete_submenu_item(script_path, "urls", url),
                     ],
@@ -106,8 +116,8 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
     if paths:
         items = [{"text": "Paths", "sectionheader": True}]
         for path in paths:
-            short = _shorten_home(path)
-            base = os.path.basename(path.rstrip("/")) or path
+            short = _truncate_middle(_shorten_home(path), MAX_SUBTEXT_LEN)
+            base = _truncate(os.path.basename(path.rstrip("/")) or path, MAX_PREVIEW_LEN)
             is_dir = os.path.isdir(path)
             finder_cmd = ["/usr/bin/open", path] if is_dir else ["/usr/bin/open", "-R", path]
             finder_label = "Open in Finder" if is_dir else "Reveal in Finder"
