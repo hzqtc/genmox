@@ -1,0 +1,408 @@
+import type { UnifiedShipment } from "./ship24";
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeUrl(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return "";
+}
+
+function prettyStatus(status: string): string {
+  return status
+    .replace(/_/g, " ")
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function statusTone(status: string): "delivered" | "active" | "alert" | "pending" {
+  if (status === "delivered") return "delivered";
+  if (status === "in_transit" || status === "shipped" || status === "out_for_delivery") {
+    return "active";
+  }
+  if (status === "exception" || status === "failed_attempt") return "alert";
+  return "pending";
+}
+
+function formatDateShort(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const iso = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  return iso ? iso[1] : raw;
+}
+
+function renderCard(s: UnifiedShipment): string {
+  const title = s.itemName || s.store || s.trackingNumber || "Package";
+  const badge = s.store || s.carrier || "";
+  const tone = statusTone(s.status);
+  const trackUrl = safeUrl(s.trackingUrl);
+
+  const metaParts: string[] = [];
+  if (s.carrier && s.carrier.toLowerCase() !== badge.toLowerCase()) {
+    metaParts.push(s.carrier);
+  }
+  metaParts.push(prettyStatus(s.status));
+  if (s.status === "delivered" && s.deliveredAt) {
+    const d = formatDateShort(s.deliveredAt);
+    if (d) metaParts.push(d);
+  }
+  if (s.lastLocation) {
+    metaParts.push(s.lastLocation);
+  }
+  if (s.status !== "delivered" && s.eta) {
+    metaParts.push(`ETA ${formatDateShort(s.eta)}`);
+  }
+
+  const titleHtml = trackUrl
+    ? `<a class="title-link" href="${escapeHtml(trackUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(title)}</a>`
+    : `<span class="title-text">${escapeHtml(title)}</span>`;
+
+  const badgeHtml = badge ? `<span class="badge">${escapeHtml(badge)}</span>` : "";
+
+  const actions: string[] = [];
+  if (s.trackingNumber) {
+    actions.push(
+      `<button class="chip" type="button" data-copy="${escapeHtml(s.trackingNumber)}" title="Copy tracking number">Tracking: <code>${escapeHtml(s.trackingNumber)}</code></button>`
+    );
+  }
+  if (s.orderNumber && s.orderNumber !== s.trackingNumber) {
+    actions.push(
+      `<button class="chip" type="button" data-copy="${escapeHtml(s.orderNumber)}" title="Copy order number">Order: <code>${escapeHtml(s.orderNumber)}</code></button>`
+    );
+  }
+  if (trackUrl) {
+    actions.push(
+      `<a class="chip chip-link" href="${escapeHtml(trackUrl)}" target="_blank" rel="noopener noreferrer">Track ↗</a>`
+    );
+  }
+
+  let eventsHtml = "";
+  if (s.events && s.events.length > 0) {
+    const rows = s.events
+      .map((ev) => {
+        const parts: string[] = [];
+        if (ev.occurrenceDatetime) parts.push(formatDateShort(ev.occurrenceDatetime));
+        if (ev.location) parts.push(ev.location);
+        const sub = parts.length > 0 ? `<span class="ev-meta">${escapeHtml(parts.join(" · "))}</span>` : "";
+        return `<li><span class="ev-status">${escapeHtml(ev.status || "Update")}</span>${sub}</li>`;
+      })
+      .join("");
+    eventsHtml = `<details class="events"><summary>Recent updates (${s.events.length})</summary><ul>${rows}</ul></details>`;
+  }
+
+  return `<article class="card">
+  <div class="card-top">
+    <div class="card-title-row">
+      <span class="dot dot-${tone}" aria-hidden="true"></span>
+      ${titleHtml}
+    </div>
+    ${badgeHtml}
+  </div>
+  <p class="meta">${escapeHtml(metaParts.join(" · "))}</p>
+  ${actions.length > 0 ? `<div class="actions">${actions.join("")}</div>` : ""}
+  ${eventsHtml}
+</article>`;
+}
+
+export function renderUnauthorizedHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Packages — Unauthorized</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    background: Canvas; color: CanvasText;
+  }
+  .box { text-align: center; padding: 24px; opacity: 0.8; }
+  h1 { margin: 0 0 6px; font-size: 18px; font-weight: 600; }
+  p { margin: 0; font-size: 14px; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1>Unauthorized</h1>
+    <p>Provide a valid <code>?token=</code> query parameter to view packages.</p>
+  </div>
+</body>
+</html>`;
+}
+
+export function renderDashboardHtml(shipments: UnifiedShipment[]): string {
+  const pending = shipments.filter((s) => s.status !== "delivered");
+  const delivered = shipments.filter((s) => s.status === "delivered");
+
+  const summary =
+    shipments.length === 0
+      ? "No active packages"
+      : `${pending.length} in progress · ${delivered.length} delivered`;
+
+  const sections: string[] = [];
+  if (pending.length > 0) {
+    sections.push(
+      `<section><h2>In Progress</h2><div class="list">${pending.map(renderCard).join("")}</div></section>`
+    );
+  }
+  if (delivered.length > 0) {
+    sections.push(
+      `<section><h2>Delivered</h2><div class="list">${delivered.map(renderCard).join("")}</div></section>`
+    );
+  }
+  if (sections.length === 0) {
+    sections.push(`<div class="empty">No active packages right now.</div>`);
+  }
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Packages</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --border: rgba(15, 23, 42, 0.08);
+    --text: #0f172a;
+    --muted: #64748b;
+    --chip-bg: #f1f5f9;
+    --chip-hover: #e2e8f0;
+    --badge-bg: #eef2f7;
+    --badge-text: #334155;
+    --green: #22c55e;
+    --amber: #eab308;
+    --coral: #f97316;
+    --gray: #94a3b8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115;
+      --surface: #171a21;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --chip-bg: #222631;
+      --chip-hover: #2d3342;
+      --badge-bg: #242936;
+      --badge-text: #cbd5e1;
+      --green: #66cc99;
+      --amber: #f2c94c;
+      --coral: #ff9e6d;
+      --gray: #64748b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 32px 18px 56px;
+  }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  .summary {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .refresh-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .refresh-btn:hover { background: var(--chip-bg); }
+  section + section { margin-top: 28px; }
+  h2 {
+    margin: 0 0 10px 2px;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+  }
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .card-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    flex: 0 0 auto;
+  }
+  .dot-delivered { background: var(--green); }
+  .dot-active { background: var(--amber); }
+  .dot-alert { background: var(--coral); }
+  .dot-pending { background: var(--gray); }
+  .title-link, .title-text {
+    font-weight: 600;
+    font-size: 15px;
+    color: var(--text);
+    text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .title-link:hover { text-decoration: underline; }
+  .badge {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--badge-bg);
+    color: var(--badge-text);
+  }
+  .meta {
+    margin: 6px 0 0 20px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .actions {
+    margin: 10px 0 0 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .chip {
+    appearance: none;
+    border: none;
+    background: var(--chip-bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    padding: 4px 9px;
+    border-radius: 8px;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: background 0.15s ease;
+  }
+  .chip:hover { background: var(--chip-hover); }
+  .chip code {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11.5px;
+  }
+  .events {
+    margin: 10px 0 0 20px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .events summary {
+    cursor: pointer;
+    user-select: none;
+  }
+  .events ul {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0 0 0 10px;
+    border-left: 2px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .events li {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .ev-status { color: var(--text); }
+  .ev-meta { font-size: 11.5px; color: var(--muted); }
+  .empty {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Packages</h1>
+      <p class="summary">${escapeHtml(summary)}</p>
+    </div>
+    <button class="refresh-btn" type="button" onclick="location.reload()">Refresh</button>
+  </header>
+  ${sections.join("")}
+</main>
+<script>
+document.addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-copy]");
+  if (!btn) return;
+  const val = btn.getAttribute("data-copy");
+  if (!val) return;
+  try {
+    await navigator.clipboard.writeText(val);
+    const orig = btn.innerHTML;
+    btn.textContent = "Copied!";
+    setTimeout(() => { btn.innerHTML = orig; }, 1200);
+  } catch {}
+});
+</script>
+</body>
+</html>`;
+}

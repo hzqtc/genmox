@@ -7,6 +7,7 @@ import {
   parseAmazonEmail,
   upsertAmazonOrder,
 } from "./amazon";
+import { renderDashboardHtml, renderUnauthorizedHtml } from "./dashboard";
 import { type AiBinding, type EmailPayload, parseShippingEmail } from "./parser";
 import {
   type UnifiedShipment,
@@ -38,11 +39,28 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export function isAuthorized(req: Request, secret: string): boolean {
+export function isAuthorized(req: Request, secret: string, allowQueryToken = false): boolean {
   if (!secret) return false;
   const auth = req.headers.get("Authorization") ?? "";
-  if (!auth.startsWith("Bearer ")) return false;
-  return constantTimeEqual(auth.slice(7), secret);
+  if (auth.startsWith("Bearer ")) {
+    return constantTimeEqual(auth.slice(7), secret);
+  }
+  if (allowQueryToken) {
+    const token = new URL(req.url).searchParams.get("token") ?? "";
+    if (token) return constantTimeEqual(token, secret);
+  }
+  return false;
+}
+
+function htmlResponse(html: string, status = 200): Response {
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "private, no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+    },
+  });
 }
 
 function amazonOrderToUnified(order: AmazonOrder): UnifiedShipment {
@@ -69,6 +87,28 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/health") {
       return jsonResponse({ ok: true });
+    }
+
+    if (request.method === "GET" && url.pathname === "/") {
+      if (!isAuthorized(request, env.API_TOKEN, true)) {
+        return htmlResponse(renderUnauthorizedHtml(), 401);
+      }
+      try {
+        const [ship24List, amazonOrders] = await Promise.all([
+          env.SHIP24_API_KEY
+            ? listShip24Shipments(env.SHIP24_API_KEY, env.AMAZON_ORDERS)
+            : Promise.resolve([]),
+          env.AMAZON_ORDERS ? listAmazonOrders(env.AMAZON_ORDERS) : Promise.resolve([]),
+        ]);
+        const shipments: UnifiedShipment[] = [
+          ...ship24List,
+          ...amazonOrders.map(amazonOrderToUnified),
+        ];
+        return htmlResponse(renderDashboardHtml(shipments));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Failed to load shipments";
+        return jsonResponse({ error: message }, 502);
+      }
     }
 
     if (request.method === "GET" && url.pathname === "/shipments") {

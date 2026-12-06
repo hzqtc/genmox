@@ -36,6 +36,7 @@ npx wrangler deploy
 ## Endpoints
 
 All endpoints except `/health` require `Authorization: Bearer <API_TOKEN>`:
+- `GET /?token=<API_TOKEN>` — Minimalist read-only web dashboard showing active and delivered packages (also accepts `Authorization: Bearer <API_TOKEN>`).
 - `GET /health` — Health check.
 - `GET /shipments` — Unified list of active Ship24 + Amazon shipments (with `trackerId`, `trackingNumber`, `carrier`, `itemName`, `store`, `status`, `eta`, `lastLocation`, `events`).
 - `POST /shipments/archive-delivered` — Archives all delivered Ship24 trackers (`isSubscribed: false`) and delivered Amazon orders.

@@ -488,4 +488,38 @@ describe("worker fetch handler", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
   });
+
+  it("renders read-only HTML dashboard on GET / with token and rejects without token", async () => {
+    const kv = createMemoryKv();
+    const env = {
+      AMAZON_ORDERS: kv,
+      SHIP24_API_KEY: "",
+      API_TOKEN: "topsecret",
+    };
+    await upsertAmazonOrder(kv, {
+      orderId: "111-2222222-3333333",
+      milestone: "shipped",
+      itemName: "USB-C <Hub>",
+      eta: "Dec 10",
+    });
+    await upsertAmazonOrder(kv, {
+      orderId: "111-2222222-4444444",
+      milestone: "delivered",
+      itemName: "Shoes",
+    });
+
+    const unauth = await worker.fetch(new Request("https://example.com/"), env);
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers.get("content-type")).toContain("text/html");
+
+    const ok = await worker.fetch(new Request("https://example.com/?token=topsecret"), env);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("content-type")).toContain("text/html");
+    const html = await ok.text();
+    expect(html).toContain("In Progress");
+    expect(html).toContain("Delivered");
+    expect(html).toContain("USB-C &lt;Hub&gt;");
+    expect(html).toContain("ETA Dec 10");
+    expect(html).toContain("Shoes");
+  });
 });
