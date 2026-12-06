@@ -96,7 +96,7 @@ def main():
     shichen = chinese_time(now)
     msg = {
         "text": summary,
-        "imagesymbol": "calendar",
+        "imagesymbol": "moon.stars",
         "tooltip": f"{lunar_year}年 {lunar_month}月{lunar_day} · {zodiac_emoji} {zodiac}年 · {shichen}",
         "menus": [
             {
