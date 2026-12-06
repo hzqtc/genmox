@@ -75,6 +75,11 @@ def extract_urls(text: str) -> list[str]:
     return urls
 
 
+_DIR_TOKEN_RE = re.compile(
+    r"(?:^|(?<=[\s\"'`(\[=]))((?:~|file://)?/[^\s\"'`<>()\[\]]+|~(?:/[^\s\"'`<>()\[\]]*)?)"
+)
+
+
 def normalize_directory(raw_text: str) -> str | None:
     """If `raw_text` is a single existing local directory path, return its normalized path."""
     stripped = raw_text.strip()
@@ -93,24 +98,45 @@ def normalize_directory(raw_text: str) -> str | None:
         return None
 
     expanded = os.path.normpath(os.path.expanduser(stripped))
+    if expanded == "/":
+        return None
     if os.path.isdir(expanded):
         return expanded
     return None
 
 
+def extract_directories(text: str) -> list[str]:
+    """Extract and deduplicate normalized existing local directory paths from text."""
+    whole = normalize_directory(text)
+    if whole:
+        return [whole]
+
+    # Mask URLs so URL path segments aren't mistaken for local directories
+    scrubbed = _URL_RE.sub(" ", text)
+    seen: set[str] = set()
+    dirs: list[str] = []
+    for match in _DIR_TOKEN_RE.finditer(scrubbed):
+        candidate = match.group(1).rstrip(_TRAILING_PUNCT)
+        norm = normalize_directory(candidate)
+        if norm and norm not in seen:
+            seen.add(norm)
+            dirs.append(norm)
+    return dirs
+
+
 def classify_clipboard(text: str) -> dict[str, object]:
-    """Classify clipboard text into colors, urls, directory, and/or general text."""
+    """Classify clipboard text into colors, urls, directories, and/or general text."""
     stripped = text.strip()
     if not stripped:
-        return {"colors": {}, "urls": [], "directory": None, "text": None}
+        return {"colors": {}, "urls": [], "directories": [], "text": None}
 
     colors = extract_colors(stripped)
     urls = extract_urls(stripped)
-    directory = normalize_directory(stripped)
+    directories = extract_directories(stripped)
 
     # Only add to the general `text` section if the clipboard isn't solely a
-    # single color token, a single URL, or a directory path.
-    is_only_directory = directory is not None
+    # single color token, a single URL, or a single directory path.
+    is_only_directory = len(directories) == 1 and normalize_directory(stripped) == directories[0]
     is_only_url = len(urls) == 1 and normalize_url(stripped) == urls[0]
     is_only_color = len(colors) == 1 and next(iter(colors.keys())).strip() == stripped
 
@@ -118,6 +144,6 @@ def classify_clipboard(text: str) -> dict[str, object]:
     return {
         "colors": colors,
         "urls": urls,
-        "directory": directory,
+        "directories": directories,
         "text": other_text,
     }

@@ -115,10 +115,9 @@ def merge_classified(
         MAX_PER_SECTION,
     )
 
-    dir_item = classified.get("directory")
     new_dirs = _prepend_unique(
         list(history.get("directories") or []),
-        [dir_item] if isinstance(dir_item, str) else [],
+        list(classified.get("directories") or []),
         MAX_PER_SECTION,
     )
 

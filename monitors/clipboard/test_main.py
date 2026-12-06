@@ -13,6 +13,7 @@ from colors import (
 )
 from extractors import (
     classify_clipboard,
+    extract_directories,
     extract_urls,
     normalize_directory,
     normalize_url,
@@ -73,10 +74,20 @@ class TestClipboardMonitor(unittest.TestCase):
 
     def test_directory_normalization(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            self.assertEqual(normalize_directory(f'"{tmpdir}/"'), os.path.normpath(tmpdir))
-            self.assertEqual(normalize_directory(f"file://{tmpdir}"), os.path.normpath(tmpdir))
+            norm = os.path.normpath(tmpdir)
+            self.assertEqual(normalize_directory(f'"{tmpdir}/"'), norm)
+            self.assertEqual(normalize_directory(f"file://{tmpdir}"), norm)
             self.assertIsNone(normalize_directory("/definitely/does/not/exist/12345"))
             self.assertIsNone(normalize_directory("plain text"))
+            # Embedded directories inside larger text / shell commands
+            self.assertEqual(
+                extract_directories(f"cd {tmpdir}/ && ls {tmpdir}."),
+                [norm],
+            )
+            self.assertEqual(
+                extract_directories(f"see https://example.com{tmpdir} and `{tmpdir}`"),
+                [norm],
+            )
 
     def test_classify_clipboard(self):
         c_url = classify_clipboard("https://example.com/page?utm_medium=social")
