@@ -30,6 +30,7 @@ export interface UnifiedShipment {
   lastLocation: string | null;
   trackingUrl: string;
   deliveredAt: string | null;
+  updatedAt?: string | null;
   events: ShipmentEvent[];
 }
 
@@ -351,6 +352,7 @@ export async function listShip24Shipments(
         lastLocation: latestEv?.location ?? null,
         trackingUrl: buildCarrierTrackingUrl(carrier, trackingNumber),
         deliveredAt,
+        updatedAt: latestEv?.occurrenceDatetime ?? null,
         events: events.slice(0, 5),
       };
     })

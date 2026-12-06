@@ -78,6 +78,7 @@ function amazonOrderToUnified(order: AmazonOrder): UnifiedShipment {
     lastLocation: order.lastLocation ?? null,
     trackingUrl: order.trackingUrl,
     deliveredAt: order.deliveredAt ?? null,
+    updatedAt: order.updatedAt ?? null,
     events: [],
   };
 }

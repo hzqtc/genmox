@@ -599,14 +599,8 @@ describe("worker fetch handler", () => {
           lastLocation: null,
           trackingUrl: "https://amazon.com/order",
           deliveredAt: null,
-          events: [
-            {
-              status: "Shipped",
-              location: null,
-              occurrenceDatetime: "2026-12-06T10:00:00Z",
-              courierCode: null,
-            },
-          ],
+          updatedAt: "2026-12-06T10:00:00Z",
+          events: [],
         },
       ],
       new Date("2026-12-06T12:00:00Z")
@@ -614,6 +608,6 @@ describe("worker fetch handler", () => {
     expect(relHtml).toContain("ETA 2026-12-07 (tomorrow)");
     expect(relHtml).toContain("ETA 2026-12-10 (in 4 days)");
     expect(relHtml).toContain("Last updated: 3h ago");
-    expect(relHtml).not.toContain("Last updated: 2h ago");
+    expect(relHtml).toContain("Last updated: 2h ago");
   });
 });

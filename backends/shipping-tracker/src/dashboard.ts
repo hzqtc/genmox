@@ -146,12 +146,10 @@ function renderCard(s: UnifiedShipment, now: Date): string {
   }
 
   let updatedHtml = "";
-  if (s.source !== "amazon") {
-    const lastEvTime = s.events?.[0]?.occurrenceDatetime;
-    const ago = formatTimeAgo(lastEvTime, now);
-    if (ago && lastEvTime) {
-      updatedHtml = ` · <span data-updated-at="${escapeHtml(lastEvTime)}">Last updated: ${escapeHtml(ago)}</span>`;
-    }
+  const lastUpdatedAt = s.updatedAt ?? s.events?.[0]?.occurrenceDatetime;
+  const ago = formatTimeAgo(lastUpdatedAt, now);
+  if (ago && lastUpdatedAt) {
+    updatedHtml = ` · <span data-updated-at="${escapeHtml(lastUpdatedAt)}">Last updated: ${escapeHtml(ago)}</span>`;
   }
   let eventsHtml = "";
   if (s.events && s.events.length > 0) {
