@@ -41,8 +41,8 @@
   },
   {
     "name": "Stock prices",
-    "command": "/path/to/monitors/stock-price/stock-price.sh",
-    "args": ["GOOG", "AAPL", "META", "MSFT", "AMZN", "NVDA", "TSLA"],
+    "command": "/opt/homebrew/bin/python3",
+    "args": ["/path/to/monitors/stock-price/main.py", "GOOG", "AAPL", "META", "MSFT", "AMZN", "NVDA", "TSLA"],
     "interval": 1800
   },
   {
