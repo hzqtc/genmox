@@ -96,7 +96,7 @@ def main():
     shichen = chinese_time(now)
     msg = {
         "text": summary,
-        "imagesymbol": "moon.stars",
+        "imagesymbol": lunar_moon_symbol(lunar_date.lunar_day),
         "tooltip": f"{lunar_year}年 {lunar_month}月{lunar_day} · {zodiac_emoji} {zodiac}年 · {shichen}",
         "menus": [
             {
@@ -171,6 +171,24 @@ def chinese_time(dt: datetime) -> str:
         minute_passed += 60
     quarters = minute_passed // 15 + 1
     return f"{chinese_hour}时{ZH_NUMS[quarters]}刻"
+
+
+def lunar_moon_symbol(lunar_day: int) -> str:
+    if lunar_day <= 1:
+        return "moonphase.new.moon"
+    if lunar_day <= 6:
+        return "moonphase.waxing.crescent"
+    if lunar_day <= 9:
+        return "moonphase.first.quarter"
+    if lunar_day <= 14:
+        return "moonphase.waxing.gibbous"
+    if lunar_day <= 16:
+        return "moonphase.full.moon"
+    if lunar_day <= 21:
+        return "moonphase.waning.gibbous"
+    if lunar_day <= 24:
+        return "moonphase.last.quarter"
+    return "moonphase.waning.crescent"
 
 
 def wiki_url(title: str) -> str:

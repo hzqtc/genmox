@@ -24,6 +24,16 @@ class TestChineseCalendar(unittest.TestCase):
         self.assertEqual(main.format_lunar_day(26), "廿六")
         self.assertEqual(main.format_lunar_day(30), "三十")
 
+    def test_lunar_moon_symbol(self):
+        self.assertEqual(main.lunar_moon_symbol(1), "moonphase.new.moon")
+        self.assertEqual(main.lunar_moon_symbol(4), "moonphase.waxing.crescent")
+        self.assertEqual(main.lunar_moon_symbol(8), "moonphase.first.quarter")
+        self.assertEqual(main.lunar_moon_symbol(12), "moonphase.waxing.gibbous")
+        self.assertEqual(main.lunar_moon_symbol(15), "moonphase.full.moon")
+        self.assertEqual(main.lunar_moon_symbol(19), "moonphase.waning.gibbous")
+        self.assertEqual(main.lunar_moon_symbol(23), "moonphase.last.quarter")
+        self.assertEqual(main.lunar_moon_symbol(27), "moonphase.waning.crescent")
+
     def test_chinese_time(self):
         self.assertEqual(main.chinese_time(datetime(2026, 12, 5, 0, 0)), "子时五刻")
         self.assertEqual(main.chinese_time(datetime(2026, 12, 5, 12, 0)), "午时五刻")
