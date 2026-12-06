@@ -91,10 +91,18 @@ fi
 echo "$shipments" | jq -c 'map(select((.trackerId // .trackingNumber // "") != "") | {(.trackerId // .trackingNumber): .status}) | add // {}' >"$notified_file"
 
 today=$(date +%Y-%m-%d)
+now_epoch=$(date +%s)
+tz_str=$(date +%z)
+tz_sign=${tz_str:0:1}
+tz_hh=$((10#${tz_str:1:2}))
+tz_mm=$((10#${tz_str:3:2}))
+tz_offset=$(( (tz_hh * 3600 + tz_mm * 60) * (${tz_sign}1) ))
 
 jq -n \
   --arg symbol "$symbol" \
   --arg today "$today" \
+  --argjson now_epoch "$now_epoch" \
+  --argjson tz_offset "$tz_offset" \
   --arg snapshot_tmp "$snapshot_file.tmp" \
   --arg snapshot "$snapshot_file" \
   --arg archive_sh "$archive_sh" \
@@ -114,6 +122,37 @@ jq -n \
       else "ETA \($ymd)" end
     else "ETA " + . end;
 
+  def parse_iso_epoch:
+    if . == null or . == "" then null
+    else
+      sub("\\.[0-9]+"; "") |
+      if test("Z$") then (try fromdateiso8601 catch null)
+      elif test("[+-][0-9]{2}:[0-9]{2}$") then
+        capture("^(?<base>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?<sign>[+-])(?<hh>[0-9]{2}):(?<mm>[0-9]{2})$") as $m |
+        ((try ($m.base + "Z" | fromdateiso8601) catch null) as $b |
+         if $b == null then null
+         else $b - ((if $m.sign == "-" then -1 else 1 end) * (($m.hh | tonumber) * 3600 + ($m.mm | tonumber) * 60)) end)
+      elif test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$") then
+        ((try (. + "Z" | fromdateiso8601) catch null) as $b |
+         if $b == null then null else $b - $tz_offset end)
+      else null end
+    end;
+
+  def format_last_updated:
+    if .source == "amazon" then ""
+    else
+      ((.events[0].occurrenceDatetime // null) | parse_iso_epoch) as $ts |
+      if $ts == null then ""
+      else
+        ($now_epoch - $ts) as $diff |
+        if $diff < 0 then ""
+        elif $diff < 60 then "Last updated: just now"
+        elif $diff < 3600 then "Last updated: \($diff / 60 | floor)m ago"
+        elif $diff < 86400 then "Last updated: \($diff / 3600 | floor)h ago"
+        else "Last updated: \($diff / 86400 | floor)d ago" end
+      end
+    end;
+
   def display_title:
     if (.itemName // "") != "" then .itemName
     elif (.store // "") != "" then .store
@@ -131,12 +170,14 @@ jq -n \
     (if .status == "delivered" and ((.deliveredAt // "") | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}")) then .deliveredAt[:10] else "" end) as $del_date |
     (.lastLocation // "") as $loc |
     (.eta | format_eta) as $eta |
+    (format_last_updated) as $updated |
     ([
       (if $carrier != "" and ($carrier | ascii_downcase) != ($badge | ascii_downcase) then $carrier else empty end),
       $st,
       (if $del_date != "" then $del_date else empty end),
       (if $loc != "" then $loc else empty end),
-      (if $eta != "" then $eta else empty end)
+      (if $eta != "" then $eta else empty end),
+      (if $updated != "" then $updated else empty end)
     ] | join(" · "));
 
   def to_menu_item:

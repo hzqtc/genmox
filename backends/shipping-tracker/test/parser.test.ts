@@ -562,7 +562,14 @@ describe("worker fetch handler", () => {
           lastLocation: null,
           trackingUrl: "https://example.com/1",
           deliveredAt: null,
-          events: [],
+          events: [
+            {
+              status: "In transit",
+              location: "Seattle, WA",
+              occurrenceDatetime: "2026-12-06T09:00:00Z",
+              courierCode: "ups",
+            },
+          ],
         },
         {
           source: "ship24",
@@ -579,10 +586,34 @@ describe("worker fetch handler", () => {
           deliveredAt: null,
           events: [],
         },
+        {
+          source: "amazon",
+          trackerId: null,
+          trackingNumber: "111-2222222-5555555",
+          orderNumber: "111-2222222-5555555",
+          carrier: "Amazon",
+          itemName: "Amazon Item",
+          store: "Amazon",
+          status: "shipped",
+          eta: "Dec 8",
+          lastLocation: null,
+          trackingUrl: "https://amazon.com/order",
+          deliveredAt: null,
+          events: [
+            {
+              status: "Shipped",
+              location: null,
+              occurrenceDatetime: "2026-12-06T10:00:00Z",
+              courierCode: null,
+            },
+          ],
+        },
       ],
       new Date("2026-12-06T12:00:00Z")
     );
     expect(relHtml).toContain("ETA 2026-12-07 (tomorrow)");
     expect(relHtml).toContain("ETA 2026-12-10 (in 4 days)");
+    expect(relHtml).toContain("Last updated: 3h ago");
+    expect(relHtml).not.toContain("Last updated: 2h ago");
   });
 });

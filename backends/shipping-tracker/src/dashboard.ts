@@ -60,6 +60,18 @@ function relativeDaysLabel(ymd: string, now: Date): string {
   return "";
 }
 
+function formatTimeAgo(raw: string | null | undefined, now: Date): string {
+  if (!raw) return "";
+  const ms = Date.parse(raw);
+  if (Number.isNaN(ms)) return "";
+  const diffSec = Math.floor((now.getTime() - ms) / 1000);
+  if (diffSec < 0) return "";
+  if (diffSec < 60) return "just now";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return `${Math.floor(diffSec / 86400)}d ago`;
+}
+
 function formatEta(raw: string | null | undefined, now: Date): { text: string; isoDate: string } {
   if (!raw) return { text: "", isoDate: "" };
   const short = formatDateShort(raw);
@@ -133,6 +145,14 @@ function renderCard(s: UnifiedShipment, now: Date): string {
     }
   }
 
+  let updatedHtml = "";
+  if (s.source !== "amazon") {
+    const lastEvTime = s.events?.[0]?.occurrenceDatetime;
+    const ago = formatTimeAgo(lastEvTime, now);
+    if (ago && lastEvTime) {
+      updatedHtml = ` · <span data-updated-at="${escapeHtml(lastEvTime)}">Last updated: ${escapeHtml(ago)}</span>`;
+    }
+  }
   let eventsHtml = "";
   if (s.events && s.events.length > 0) {
     const rows = s.events
@@ -155,7 +175,7 @@ function renderCard(s: UnifiedShipment, now: Date): string {
     </div>
     ${badgeHtml}
   </div>
-  <p class="meta">${escapeHtml(metaParts.join(" · "))}${etaHtml}</p>
+  <p class="meta">${escapeHtml(metaParts.join(" · "))}${etaHtml}${updatedHtml}</p>
   ${actions.length > 0 ? `<div class="actions">${actions.join("")}</div>` : ""}
   ${eventsHtml}
 </article>`;
@@ -469,6 +489,15 @@ ${FAVICON_LINK}
     const diff = Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3]) - todayUtc) / 86400000);
     const rel = diff === 0 ? "today" : diff === 1 ? "tomorrow" : diff > 1 ? "in " + diff + " days" : "";
     el.textContent = rel ? "ETA " + ymd + " (" + rel + ")" : "ETA " + ymd;
+  }
+  for (const el of document.querySelectorAll("[data-updated-at]")) {
+    const raw = el.getAttribute("data-updated-at") || "";
+    const ms = Date.parse(raw);
+    if (Number.isNaN(ms)) continue;
+    const sec = Math.floor((now.getTime() - ms) / 1000);
+    if (sec < 0) continue;
+    const ago = sec < 60 ? "just now" : sec < 3600 ? Math.floor(sec / 60) + "m ago" : sec < 86400 ? Math.floor(sec / 3600) + "h ago" : Math.floor(sec / 86400) + "d ago";
+    el.textContent = "Last updated: " + ago;
   }
 })();
 function getToken() {
