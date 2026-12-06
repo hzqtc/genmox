@@ -295,11 +295,15 @@
       NSString *keyEq =
           [menuItemKeyboard isKindOfClass:[NSString class]] ? menuItemKeyboard
                                                             : @"";
-      if (menuItemTitleSpans != nil) {
+      NSArray *spans = menuItemTitleSpans;
+      if (spans == nil && [menuItemTitleColor isKindOfClass:[NSString class]] &&
+          menuItemTitleColor.length > 0) {
+        spans = @[ @{@"text" : menuItemTitle, @"color" : menuItemTitleColor} ];
+      }
+      if (spans != nil) {
         NSString *plainTitle = @"";
         NSAttributedString *attributedTitle =
-            [self attributedStringFromSpans:menuItemTitleSpans
-                                  plainText:&plainTitle];
+            [self attributedStringFromSpans:spans plainText:&plainTitle];
         if (plainTitle.length == 0) {
           continue;
         }
@@ -311,78 +315,22 @@
         menuItem = [[NSMenuItem alloc] initWithTitle:menuItemTitle
                                               action:nil
                                        keyEquivalent:keyEq];
-        if ([menuItemTitleColor isKindOfClass:[NSString class]] &&
-            menuItemTitleColor.length > 0) {
-          NSDictionary *attributes = @{
-            NSForegroundColorAttributeName :
-                [self colorFromHexString:menuItemTitleColor],
-            NSFontAttributeName :
-                [NSFont menuFontOfSize:0]
-          };
-          NSAttributedString *attributedTitle =
-              [[NSAttributedString alloc] initWithString:menuItemTitle
-                                              attributes:attributes];
-          menuItem.attributedTitle = attributedTitle;
-        }
       }
+
+      NSImage *itemImage = nil;
       if ([menuItemImagePath isKindOfClass:[NSString class]] &&
           menuItemImagePath.length > 0) {
-        NSImage *image = [self roundedImageFromFile:menuItemImagePath
-                                               size:NSMakeSize(16, 16)
-                                       cornerRadius:4.0];
-        if (image != nil) {
-          menuItem.image = image;
-#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
-          if (@available(macOS 27.0, *)) {
-            menuItem.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
-          }
-#endif
-        }
+        itemImage = [self roundedImageFromFile:menuItemImagePath
+                                          size:NSMakeSize(16, 16)
+                                  cornerRadius:4.0];
       } else if ([menuItemImageColor isKindOfClass:[NSString class]] &&
                  menuItemImageColor.length > 0) {
-        NSSize size = NSMakeSize(16, 16);
-        NSColor *color = [self colorFromHexString:menuItemImageColor];
-        CGFloat cornerRadius = 4.0;
-        CGFloat scale = [[NSScreen mainScreen] backingScaleFactor];
-        if (scale < 1.0) {
-          scale = 2.0;
-        }
-        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
-            initWithBitmapDataPlanes:NULL
-                          pixelsWide:(NSInteger)(size.width * scale)
-                          pixelsHigh:(NSInteger)(size.height * scale)
-                       bitsPerSample:8
-                     samplesPerPixel:4
-                            hasAlpha:YES
-                            isPlanar:NO
-                      colorSpaceName:NSDeviceRGBColorSpace
-                         bytesPerRow:0
-                        bitsPerPixel:0];
-        rep.size = size;
-        [NSGraphicsContext saveGraphicsState];
-        [NSGraphicsContext
-            setCurrentContext:
-                [NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
-        [color setFill];
-        NSBezierPath *path =
-            [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, size.width,
-                                                               size.height)
-                                            xRadius:cornerRadius
-                                            yRadius:cornerRadius];
-        [path fill];
-        [[[NSColor labelColor] colorWithAlphaComponent:0.22] setStroke];
-        NSBezierPath *borderPath =
-            [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0.5, 0.5,
-                                                               size.width - 1.0,
-                                                               size.height - 1.0)
-                                            xRadius:cornerRadius - 0.5
-                                            yRadius:cornerRadius - 0.5];
-        borderPath.lineWidth = 1.0;
-        [borderPath stroke];
-        [NSGraphicsContext restoreGraphicsState];
-        NSImage *image = [[NSImage alloc] initWithSize:size];
-        [image addRepresentation:rep];
-        menuItem.image = image;
+        itemImage = [self swatchImageWithColor:[self colorFromHexString:menuItemImageColor]
+                                          size:NSMakeSize(16, 16)
+                                  cornerRadius:4.0];
+      }
+      if (itemImage != nil) {
+        menuItem.image = itemImage;
 #if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
         if (@available(macOS 27.0, *)) {
           menuItem.preferredImageVisibility = NSMenuItemImageVisibilityVisible;
@@ -553,14 +501,8 @@
                                    alpha:(a / 255.0)];
 }
 
-- (NSImage *)roundedImageFromFile:(NSString *)path
-                             size:(NSSize)size
-                     cornerRadius:(CGFloat)cornerRadius {
-  NSImage *src = [[NSImage alloc] initWithContentsOfFile:path];
-  if (src == nil || src.size.width <= 0 || src.size.height <= 0) {
-    return nil;
-  }
-
+- (NSImage *)bitmapImageWithSize:(NSSize)size
+                       drawBlock:(void (^)(NSRect rect))drawBlock {
   CGFloat scale = [[NSScreen mainScreen] backingScaleFactor];
   if (scale < 1.0) {
     scale = 2.0;
@@ -584,34 +526,67 @@
       [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
   ctx.imageInterpolation = NSImageInterpolationHigh;
   [NSGraphicsContext setCurrentContext:ctx];
-
-  NSRect destRect = NSMakeRect(0, 0, size.width, size.height);
-  NSBezierPath *clipPath =
-      [NSBezierPath bezierPathWithRoundedRect:destRect
-                                      xRadius:cornerRadius
-                                      yRadius:cornerRadius];
-  [clipPath addClip];
-
-  // Aspect-fit the source image inside destRect so non-square logos don't stretch
-  CGFloat aspect = src.size.width / src.size.height;
-  NSRect drawRect = destRect;
-  if (aspect > 1.0) {
-    CGFloat h = size.width / aspect;
-    drawRect = NSMakeRect(0, (size.height - h) / 2.0, size.width, h);
-  } else if (aspect < 1.0) {
-    CGFloat w = size.height * aspect;
-    drawRect = NSMakeRect((size.width - w) / 2.0, 0, w, size.height);
-  }
-  [src drawInRect:drawRect
-         fromRect:NSZeroRect
-        operation:NSCompositingOperationSourceOver
-         fraction:1.0];
+  drawBlock(NSMakeRect(0, 0, size.width, size.height));
   [NSGraphicsContext restoreGraphicsState];
 
   NSImage *result = [[NSImage alloc] initWithSize:size];
   [result addRepresentation:rep];
   result.template = NO;
   return result;
+}
+
+- (NSImage *)swatchImageWithColor:(NSColor *)color
+                             size:(NSSize)size
+                     cornerRadius:(CGFloat)cornerRadius {
+  return [self bitmapImageWithSize:size
+                         drawBlock:^(NSRect rect) {
+                           [color setFill];
+                           [[NSBezierPath bezierPathWithRoundedRect:rect
+                                                            xRadius:cornerRadius
+                                                            yRadius:cornerRadius]
+                               fill];
+                           [[[NSColor labelColor] colorWithAlphaComponent:0.22]
+                               setStroke];
+                           NSBezierPath *border = [NSBezierPath
+                               bezierPathWithRoundedRect:NSInsetRect(rect, 0.5, 0.5)
+                                                 xRadius:cornerRadius - 0.5
+                                                 yRadius:cornerRadius - 0.5];
+                           border.lineWidth = 1.0;
+                           [border stroke];
+                         }];
+}
+
+- (NSImage *)roundedImageFromFile:(NSString *)path
+                             size:(NSSize)size
+                     cornerRadius:(CGFloat)cornerRadius {
+  NSImage *src = [[NSImage alloc] initWithContentsOfFile:path];
+  if (src == nil || src.size.width <= 0 || src.size.height <= 0) {
+    return nil;
+  }
+
+  return [self bitmapImageWithSize:size
+                         drawBlock:^(NSRect rect) {
+                           [[NSBezierPath bezierPathWithRoundedRect:rect
+                                                            xRadius:cornerRadius
+                                                            yRadius:cornerRadius]
+                               addClip];
+                           // Aspect-fit so non-square logos don't stretch
+                           CGFloat aspect = src.size.width / src.size.height;
+                           NSRect drawRect = rect;
+                           if (aspect > 1.0) {
+                             CGFloat h = rect.size.width / aspect;
+                             drawRect = NSMakeRect(0, (rect.size.height - h) / 2.0,
+                                                   rect.size.width, h);
+                           } else if (aspect < 1.0) {
+                             CGFloat w = rect.size.height * aspect;
+                             drawRect = NSMakeRect((rect.size.width - w) / 2.0, 0,
+                                                   w, rect.size.height);
+                           }
+                           [src drawInRect:drawRect
+                                  fromRect:NSZeroRect
+                                 operation:NSCompositingOperationSourceOver
+                                  fraction:1.0];
+                         }];
 }
 
 - (void)menuWillOpen:(NSMenu *)menu {
