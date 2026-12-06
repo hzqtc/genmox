@@ -105,16 +105,17 @@ def main():
         "tooltip": f"{lunar_year}年 {lunar_month}月{lunar_day} · {zodiac_emoji} {zodiac}年 · {shichen}",
         "menus": [
             {
-                "text": f"今天是：{lunar_year}年 {lunar_month}月{lunar_day}",
-                "badge": f"{zodiac_emoji} {zodiac}年",
-                "subtext": shichen,
-                "click": ["/usr/bin/open", wiki_url(f"{lunar_month}月{lunar_day}")],
-            },
-            {
                 "text": f"月相：{moon['name']} ({moon['illumination']}%)",
                 "badge": f"第{moon['day']}/{moon['month_days']}天",
                 "subtext": f"下次新月 {moon['next_new']} · 满月 {moon['next_full']}",
                 "click": ["/usr/bin/open", wiki_url("月相")],
+            },
+            {"text": "-"},
+            {
+                "text": f"今天是：{lunar_year}年 {lunar_month}月{lunar_day}",
+                "badge": f"{zodiac_emoji} {zodiac}年",
+                "subtext": shichen,
+                "click": ["/usr/bin/open", wiki_url(f"{lunar_month}月{lunar_day}")],
             },
             {
                 "text": festival_text,
