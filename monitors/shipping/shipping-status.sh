@@ -117,15 +117,18 @@ jq -n \
     else "ETA " + . end;
 
   def format_last_updated:
-    ((.updatedAt // .events[0].occurrenceDatetime // "") | sub("\\.[0-9]+Z$"; "Z") | (try fromdateiso8601 catch null)) as $ts |
-    if $ts == null then ""
+    if .status == "delivered" then ""
     else
-      ($now_epoch - $ts) as $diff |
-      if $diff < 0 then ""
-      elif $diff < 60 then "Last updated: just now"
-      elif $diff < 3600 then "Last updated: \($diff / 60 | floor)m ago"
-      elif $diff < 86400 then "Last updated: \($diff / 3600 | floor)h ago"
-      else "Last updated: \($diff / 86400 | floor)d ago" end
+      ((.updatedAt // .events[0].occurrenceDatetime // "") | sub("\\.[0-9]+Z$"; "Z") | (try fromdateiso8601 catch null)) as $ts |
+      if $ts == null then ""
+      else
+        ($now_epoch - $ts) as $diff |
+        if $diff < 0 then ""
+        elif $diff < 60 then "Last updated: just now"
+        elif $diff < 3600 then "Last updated: \($diff / 60 | floor)m ago"
+        elif $diff < 86400 then "Last updated: \($diff / 3600 | floor)h ago"
+        else "Last updated: \($diff / 86400 | floor)d ago" end
+      end
     end;
 
   def display_title:
