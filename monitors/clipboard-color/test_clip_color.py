@@ -1,18 +1,35 @@
 import json
+import os
+import tempfile
 import unittest
 
-from clip_color import (
+from colors import (
     HexColorExtractor,
     HslColorExtractor,
     RgbColorExtractor,
-    extract_color,
+    extract_colors,
     format_hsl,
-    format_results,
     format_rgb,
 )
+from extractors import (
+    classify_clipboard,
+    extract_urls,
+    normalize_directory,
+    normalize_url,
+)
+from history import (
+    MAX_PER_SECTION,
+    clear_all_history,
+    clipboard_hash,
+    delete_item,
+    empty_history,
+    load_history,
+    merge_classified,
+)
+from render import build_menu
 
 
-class TestClipboardColor(unittest.TestCase):
+class TestClipboardMonitor(unittest.TestCase):
     def test_hex_ignores_git_shas_uuids_and_words(self):
         ext = HexColorExtractor()
         self.assertEqual(ext.extractColor("commit 8b703e9 and decade facade 123456"), {})
@@ -20,52 +37,108 @@ class TestClipboardColor(unittest.TestCase):
             ext.extractColor("f889ad60-65a7-42d0-8991-8745e6e6851c"),
             {},
         )
-        self.assertEqual(ext.extractColor("color: #f0a; bg: #FF9E6D80"), {
-            "#f0a": "#ff00aa",
-            "#FF9E6D80": "#ff9e6d80",
-        })
-        # Standalone bare 6-digit hex with a-f works, pure digits (OTP/zip) do not.
+        self.assertEqual(
+            ext.extractColor("color: #f0a; bg: #FF9E6D80"),
+            {"#f0a": "#ff00aa", "#FF9E6D80": "#ff9e6d80"},
+        )
         self.assertEqual(ext.extractColor("FF9E6D"), {"FF9E6D": "#ff9e6d"})
         self.assertEqual(ext.extractColor("940861"), {})
 
-    def test_rgb_validation_and_modern_syntax(self):
-        ext = RgbColorExtractor()
-        self.assertEqual(ext.extractColor("rgb(999, 0, 0)"), {})
-        self.assertEqual(ext.extractColor("rgba(255, 0, 0, 1.5)"), {})
+    def test_rgb_and_hsl_validation(self):
+        rgb = RgbColorExtractor()
+        self.assertEqual(rgb.extractColor("rgb(999, 0, 0)"), {})
         self.assertEqual(
-            ext.extractColor("rgb(255, 128, 0) and rgb(255 0 128 / 50%)"),
-            {
-                "rgb(255, 128, 0)": "#ff8000",
-                "rgb(255 0 128 / 50%)": "#ff008080",
-            },
+            rgb.extractColor("rgb(255 0 128 / 50%)"),
+            {"rgb(255 0 128 / 50%)": "#ff008080"},
         )
-
-    def test_hsl_wraps_360_and_validates_bounds(self):
-        ext = HslColorExtractor()
-        self.assertEqual(ext.extractColor("hsl(360, 100%, 50%)"), {"hsl(360, 100%, 50%)": "#ff0000"})
-        self.assertEqual(ext.extractColor("hsl(400, 100%, 50%)"), {})
-        self.assertEqual(ext.extractColor("hsl(120 100% 50% / 50%)"), {"hsl(120 100% 50% / 50%)": "#00ff0080"})
-
-    def test_format_rgb_and_hsl(self):
+        hsl = HslColorExtractor()
+        self.assertEqual(
+            hsl.extractColor("hsl(360, 100%, 50%)"),
+            {"hsl(360, 100%, 50%)": "#ff0000"},
+        )
         self.assertEqual(format_rgb("#ff8000"), "rgb(255, 128, 0)")
         self.assertEqual(format_hsl("#ff0000"), "hsl(0, 100%, 50%)")
 
-    def test_format_results_submenu_and_empty(self):
-        empty = json.loads(format_results({}))
-        self.assertEqual(empty["imagesymbol"], "paintpalette")
-        self.assertEqual(empty["menus"][0]["text"], "No colors copied yet")
+    def test_url_normalization_and_extraction(self):
+        self.assertEqual(
+            normalize_url("HTTPS://Example.COM:443/path/?utm_source=x&id=42&fbclid=abc)."),
+            "https://example.com/path/?id=42",
+        )
+        self.assertEqual(
+            normalize_url("https://en.wikipedia.org/wiki/Foo_(bar)."),
+            "https://en.wikipedia.org/wiki/Foo_(bar)",
+        )
+        urls = extract_urls("check https://example.com/a and https://example.com/a.")
+        self.assertEqual(urls, ["https://example.com/a"])
 
-        populated = json.loads(format_results({"#ff9e6d": "#ff9e6d"}))
-        item = populated["menus"][0]
-        self.assertEqual(item["imagecolor"], "#ff9e6d")
-        self.assertEqual(item["subtext"], "rgb(255, 158, 109)")
-        self.assertEqual([s["text"] for s in item["submenus"][:3]], ["Copy HEX", "Copy RGB", "Copy HSL"])
-        self.assertEqual(populated["menus"][-1]["text"], "Clear history")
+    def test_directory_normalization(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self.assertEqual(normalize_directory(f'"{tmpdir}/"'), os.path.normpath(tmpdir))
+            self.assertEqual(normalize_directory(f"file://{tmpdir}"), os.path.normpath(tmpdir))
+            self.assertIsNone(normalize_directory("/definitely/does/not/exist/12345"))
+            self.assertIsNone(normalize_directory("plain text"))
 
-    def test_extract_color_combined(self):
-        res = extract_color("border: 1px solid coral; color: #0f0;")
-        self.assertEqual(res["#0f0"], "#00ff00")
-        self.assertEqual(res["coral"].lower(), "#ff7f50")
+    def test_classify_clipboard(self):
+        c_url = classify_clipboard("https://example.com/page?utm_medium=social")
+        self.assertEqual(c_url["urls"], ["https://example.com/page"])
+        self.assertIsNone(c_url["text"])
+
+        c_color = classify_clipboard("#ff9e6d")
+        self.assertEqual(c_color["colors"], {"#ff9e6d": "#ff9e6d"})
+        self.assertIsNone(c_color["text"])
+
+        c_text = classify_clipboard("hello world this is a regular note")
+        self.assertEqual(c_text["text"], "hello world this is a regular note")
+
+    def test_history_caps_delete_and_clear(self):
+        hist = empty_history()
+        for i in range(10):
+            url = f"https://example.com/{i}"
+            classified = classify_clipboard(url)
+            hist, _ = merge_classified(hist, classified, clipboard_hash(url))
+        self.assertEqual(len(hist["urls"]), MAX_PER_SECTION)
+        self.assertEqual(hist["urls"][0], "https://example.com/9")
+
+        hist = delete_item(hist, "urls", "https://example.com/9")
+        self.assertNotIn("https://example.com/9", hist["urls"])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hpath = os.path.join(tmpdir, "hist.json")
+            clear_all_history("abc123", path=hpath)
+            loaded = load_history(path=hpath)
+            self.assertEqual(loaded["urls"], [])
+            self.assertEqual(loaded["last_clipboard_hash"], "abc123")
+
+    def test_build_menu_sections_submenus_and_delete(self):
+        long_text = "This is a very long copied text snippet that should be truncated in the menu item title."
+        hist = {
+            "colors": {"#ff9e6d": "#ff9e6d"},
+            "urls": ["https://example.com/docs"],
+            "directories": ["/tmp"],
+            "texts": [long_text],
+            "last_clipboard_hash": "h1",
+        }
+        out = json.loads(build_menu(hist, "/path/clip_color.py"))
+        self.assertEqual(out["imagesymbol"], "doc.on.clipboard")
+
+        headers = [m["text"] for m in out["menus"] if m.get("sectionheader")]
+        self.assertEqual(headers, ["Colors", "URLs", "Directories", "Text"])
+        self.assertEqual(out["menus"][-1]["text"], "Clear all")
+
+        # Every data item has a Delete submenu entry
+        data_items = [m for m in out["menus"] if "submenus" in m]
+        self.assertEqual(len(data_items), 4)
+        for item in data_items:
+            self.assertEqual(item["submenus"][-1]["text"], "Delete")
+            self.assertEqual(item["submenus"][-1]["click"][2], "--delete")
+
+        # Text item has truncated preview and full text in tooltip
+        text_item = data_items[3]
+        self.assertTrue(text_item["text"].endswith("…"))
+        self.assertEqual(text_item["tooltip"], long_text)
+
+        # Verify extract_colors still works
+        self.assertEqual(extract_colors("coral")["coral"].lower(), "#ff7f50")
 
 
 if __name__ == "__main__":

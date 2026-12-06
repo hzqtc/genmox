@@ -1,0 +1,170 @@
+"""GenMoX JSON menu rendering for the multi-section clipboard monitor."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from typing import Any
+from urllib.parse import urlsplit
+
+from colors import format_hsl, format_rgb
+
+MAX_PREVIEW_LEN = 48
+
+
+def _truncate(text: str, max_len: int = MAX_PREVIEW_LEN) -> str:
+    single_line = re.sub(r"\s+", " ", text).strip()
+    if len(single_line) <= max_len:
+        return single_line
+    return single_line[: max_len - 1].rstrip() + "…"
+
+
+def _shorten_home(path: str) -> str:
+    home = os.path.expanduser("~")
+    if path == home:
+        return "~"
+    if path.startswith(home + os.sep):
+        return "~" + path[len(home) :]
+    return path
+
+
+def _delete_submenu_item(script_path: str, section: str, key: str) -> dict[str, Any]:
+    return {
+        "text": "Delete",
+        "click": [sys.executable, script_path, "--delete", section, key],
+        "refresh": True,
+    }
+
+
+def _url_display(url: str) -> tuple[str, str]:
+    parts = urlsplit(url)
+    host = parts.netloc.removeprefix("www.")
+    tail = (parts.path or "") + (f"?{parts.query}" if parts.query else "")
+    title = _truncate(f"{host}{tail}" if tail else host, 44)
+    return title, _truncate(url, 60)
+
+
+def build_menu(history: dict[str, Any], script_path: str) -> str:
+    colors: dict[str, str] = history.get("colors") or {}
+    urls: list[str] = history.get("urls") or []
+    directories: list[str] = history.get("directories") or []
+    texts: list[str] = history.get("texts") or []
+
+    sections: list[list[dict[str, Any]]] = []
+
+    if colors:
+        items: list[dict[str, Any]] = [{"text": "Colors", "sectionheader": True}]
+        for color_str, hex_str in colors.items():
+            hex_code = hex_str.removeprefix("#")[:6]
+            rgb_str = format_rgb(hex_str)
+            hsl_str = format_hsl(hex_str)
+            subtext = rgb_str if color_str.lower() == hex_str.lower() else hex_str
+            items.append(
+                {
+                    "text": color_str,
+                    "imagecolor": hex_str,
+                    "subtext": subtext,
+                    "submenus": [
+                        {"text": "Copy HEX", "subtext": hex_str, "copy": hex_str},
+                        {"text": "Copy RGB", "subtext": rgb_str, "copy": rgb_str},
+                        {"text": "Copy HSL", "subtext": hsl_str, "copy": hsl_str},
+                        {"text": "-"},
+                        {
+                            "text": "Open on color-hex.com",
+                            "click": [
+                                "/usr/bin/open",
+                                f"https://www.color-hex.com/color/{hex_code}",
+                            ],
+                        },
+                        {"text": "-"},
+                        _delete_submenu_item(script_path, "colors", color_str),
+                    ],
+                }
+            )
+        sections.append(items)
+
+    if urls:
+        items = [{"text": "URLs", "sectionheader": True}]
+        for url in urls:
+            title, subtext = _url_display(url)
+            items.append(
+                {
+                    "text": title,
+                    "subtext": subtext,
+                    "tooltip": url,
+                    "submenus": [
+                        {"text": "Open", "click": ["/usr/bin/open", url]},
+                        {"text": "Copy URL", "subtext": _truncate(url, 48), "copy": url},
+                        {"text": "-"},
+                        _delete_submenu_item(script_path, "urls", url),
+                    ],
+                }
+            )
+        sections.append(items)
+
+    if directories:
+        items = [{"text": "Directories", "sectionheader": True}]
+        for directory in directories:
+            short = _shorten_home(directory)
+            base = os.path.basename(directory.rstrip("/")) or directory
+            items.append(
+                {
+                    "text": base,
+                    "subtext": short,
+                    "tooltip": directory,
+                    "submenus": [
+                        {"text": "Open in Finder", "click": ["/usr/bin/open", directory]},
+                        {"text": "Copy path", "subtext": short, "copy": directory},
+                        {"text": "-"},
+                        _delete_submenu_item(script_path, "directories", directory),
+                    ],
+                }
+            )
+        sections.append(items)
+
+    if texts:
+        items = [{"text": "Text", "sectionheader": True}]
+        for txt in texts:
+            preview = _truncate(txt, MAX_PREVIEW_LEN)
+            items.append(
+                {
+                    "text": preview,
+                    "tooltip": txt,
+                    "submenus": [
+                        {"text": "Copy", "copy": txt},
+                        {"text": "-"},
+                        _delete_submenu_item(script_path, "texts", txt),
+                    ],
+                }
+            )
+        sections.append(items)
+
+    menus: list[dict[str, Any]] = []
+    for idx, section in enumerate(sections):
+        if idx > 0:
+            menus.append({"text": "-"})
+        menus.extend(section)
+
+    total = len(colors) + len(urls) + len(directories) + len(texts)
+    if total == 0:
+        menus = [{"text": "Clipboard history is empty"}]
+    else:
+        menus.append({"text": "-"})
+        menus.append(
+            {
+                "text": "Clear all",
+                "click": [sys.executable, script_path, "--clear"],
+                "refresh": True,
+            }
+        )
+
+    return json.dumps(
+        {
+            "text": "",
+            "imagesymbol": "doc.on.clipboard",
+            "tooltip": f"Clipboard: {total} item{'s' if total != 1 else ''}",
+            "menus": menus,
+        }
+    )
