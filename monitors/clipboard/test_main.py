@@ -4,10 +4,10 @@ import tempfile
 import unittest
 
 from colors import (
-    HexColorExtractor,
-    HslColorExtractor,
-    RgbColorExtractor,
     extract_colors,
+    extract_hex_colors,
+    extract_hsl_colors,
+    extract_rgb_colors,
     format_hsl,
     format_rgb,
 )
@@ -32,29 +32,26 @@ from render import build_menu
 
 class TestClipboardMonitor(unittest.TestCase):
     def test_hex_ignores_git_shas_uuids_and_words(self):
-        ext = HexColorExtractor()
-        self.assertEqual(ext.extractColor("commit 8b703e9 and decade facade 123456"), {})
+        self.assertEqual(extract_hex_colors("commit 8b703e9 and decade facade 123456"), {})
         self.assertEqual(
-            ext.extractColor("f889ad60-65a7-42d0-8991-8745e6e6851c"),
+            extract_hex_colors("f889ad60-65a7-42d0-8991-8745e6e6851c"),
             {},
         )
         self.assertEqual(
-            ext.extractColor("color: #f0a; bg: #FF9E6D80"),
+            extract_hex_colors("color: #f0a; bg: #FF9E6D80"),
             {"#f0a": "#ff00aa", "#FF9E6D80": "#ff9e6d80"},
         )
-        self.assertEqual(ext.extractColor("FF9E6D"), {"FF9E6D": "#ff9e6d"})
-        self.assertEqual(ext.extractColor("940861"), {})
+        self.assertEqual(extract_hex_colors("FF9E6D"), {"FF9E6D": "#ff9e6d"})
+        self.assertEqual(extract_hex_colors("940861"), {})
 
     def test_rgb_and_hsl_validation(self):
-        rgb = RgbColorExtractor()
-        self.assertEqual(rgb.extractColor("rgb(999, 0, 0)"), {})
+        self.assertEqual(extract_rgb_colors("rgb(999, 0, 0)"), {})
         self.assertEqual(
-            rgb.extractColor("rgb(255 0 128 / 50%)"),
+            extract_rgb_colors("rgb(255 0 128 / 50%)"),
             {"rgb(255 0 128 / 50%)": "#ff008080"},
         )
-        hsl = HslColorExtractor()
         self.assertEqual(
-            hsl.extractColor("hsl(360, 100%, 50%)"),
+            extract_hsl_colors("hsl(360, 100%, 50%)"),
             {"hsl(360, 100%, 50%)": "#ff0000"},
         )
         self.assertEqual(format_rgb("#ff8000"), "rgb(255, 128, 0)")
