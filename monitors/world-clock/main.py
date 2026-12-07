@@ -44,36 +44,27 @@ CITY_CODES: dict[str, str] = {
     "Pacific/Auckland": "AKL",
 }
 
-WMO_WEATHER_LABELS: dict[int, str] = {
-    0: "Clear",
-    1: "Mostly clear",
-    2: "Partly cloudy",
-    3: "Overcast",
-    45: "Fog",
-    48: "Rime fog",
-    51: "Light drizzle",
-    53: "Drizzle",
-    55: "Heavy drizzle",
-    56: "Freezing drizzle",
-    57: "Freezing drizzle",
-    61: "Light rain",
-    63: "Rain",
-    65: "Heavy rain",
-    66: "Freezing rain",
-    67: "Freezing rain",
-    71: "Light snow",
-    73: "Snow",
-    75: "Heavy snow",
-    77: "Snow grains",
-    80: "Light showers",
-    81: "Showers",
-    82: "Heavy showers",
-    85: "Snow showers",
-    86: "Heavy snow showers",
-    95: "Thunderstorm",
-    96: "Thunderstorm",
-    99: "Severe thunderstorm",
-}
+def weather_emoji(code: int, is_day: bool = True) -> str:
+    """Map WMO weather code + day/night flag to a compact weather emoji."""
+    if code == 0:
+        return "☀️" if is_day else "🌙"
+    if code == 1:
+        return "🌤️" if is_day else "🌙"
+    if code == 2:
+        return "⛅" if is_day else "☁️"
+    if code == 3:
+        return "☁️"
+    if code in (45, 48):
+        return "🌫️"
+    if code in (51, 53, 55, 56, 57):
+        return "🌦️"
+    if code in (61, 63, 65, 66, 67, 80, 81, 82):
+        return "🌧️"
+    if code in (71, 73, 75, 77, 85, 86):
+        return "❄️"
+    if code in (95, 96, 99):
+        return "⛈️"
+    return "🌡️"
 
 
 def parse_zone_arg(arg: str) -> tuple[str, str, str]:
@@ -233,7 +224,7 @@ def fetch_city_weather(
         {
             "latitude": coords["lat"],
             "longitude": coords["lon"],
-            "current": "temperature_2m,weather_code",
+            "current": "temperature_2m,weather_code,is_day",
             "daily": "sunrise,sunset",
             "timezone": tz_name,
             "forecast_days": 1,
@@ -243,6 +234,16 @@ def fetch_city_weather(
     if not resp:
         return cached_w if isinstance(cached_w, dict) else None, new_coords
 
+    aqi_params = urllib.parse.urlencode(
+        {
+            "latitude": coords["lat"],
+            "longitude": coords["lon"],
+            "current": "us_aqi",
+        }
+    )
+    aqi_resp = _http_get_json(f"https://air-quality-api.open-meteo.com/v1/air-quality?{aqi_params}")
+    us_aqi = ((aqi_resp or {}).get("current") or {}).get("us_aqi")
+
     current = resp.get("current") or {}
     daily = resp.get("daily") or {}
     sunrise_list = daily.get("sunrise") or []
@@ -251,6 +252,8 @@ def fetch_city_weather(
     weather: dict[str, Any] = {
         "temp_c": current.get("temperature_2m"),
         "weather_code": current.get("weather_code"),
+        "is_day": current.get("is_day", 1),
+        "us_aqi": us_aqi,
         "sunrise": sunrise_list[0] if sunrise_list else "",
         "sunset": sunset_list[0] if sunset_list else "",
         "fetched_at": now_ts,
@@ -304,9 +307,13 @@ def build_output(
         if isinstance(weather, dict):
             temp_c = weather.get("temp_c")
             wcode = weather.get("weather_code")
+            is_day = bool(weather.get("is_day", 1))
             if isinstance(temp_c, (int, float)):
-                label = WMO_WEATHER_LABELS.get(int(wcode), "") if isinstance(wcode, (int, float)) else ""
-                sub_parts.append(f"{round(temp_c)}°C · {label}" if label else f"{round(temp_c)}°C")
+                icon = weather_emoji(int(wcode), is_day=is_day) if isinstance(wcode, (int, float)) else ""
+                sub_parts.append(f"{icon} {round(temp_c)}°C" if icon else f"{round(temp_c)}°C")
+            us_aqi = weather.get("us_aqi")
+            if isinstance(us_aqi, (int, float)):
+                sub_parts.append(f"AQI {round(us_aqi)}")
             sun = format_sun_summary(str(weather.get("sunrise") or ""), str(weather.get("sunset") or ""))
             if sun:
                 sub_parts.append(sun)

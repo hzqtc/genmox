@@ -10,6 +10,7 @@ from main import (
     format_sun_summary,
     parse_zone_arg,
     upcoming_dst_notice,
+    weather_emoji,
 )
 
 
@@ -62,6 +63,13 @@ class TestWorldClockMonitor(unittest.TestCase):
             "↑6:41AM ↓4:52PM (10h11m)",
         )
 
+    def test_weather_emoji(self):
+        self.assertEqual(weather_emoji(0, is_day=True), "☀️")
+        self.assertEqual(weather_emoji(0, is_day=False), "🌙")
+        self.assertEqual(weather_emoji(2, is_day=True), "⛅")
+        self.assertEqual(weather_emoji(63, is_day=True), "🌧️")
+        self.assertEqual(weather_emoji(73, is_day=False), "❄️")
+
     def test_build_output_no_icon_and_compact_bar_text(self):
         la = datetime.datetime(2026, 12, 6, 22, 30, tzinfo=ZoneInfo("America/Los_Angeles"))
         out = build_output(
@@ -71,6 +79,8 @@ class TestWorldClockMonitor(unittest.TestCase):
                 "Asia/Shanghai": {
                     "temp_c": 14.4,
                     "weather_code": 2,
+                    "is_day": 1,
+                    "us_aqi": 42,
                     "sunrise": "2026-12-07T06:41",
                     "sunset": "2026-12-07T16:52",
                 },
@@ -84,7 +94,7 @@ class TestWorldClockMonitor(unittest.TestCase):
         self.assertEqual(pvg["text"], "14:30  Shanghai")
         self.assertEqual(pvg["imagecolor"], "#66CC99")
         self.assertEqual(pvg["badge"], "+16h · Tomorrow")
-        self.assertIn("14°C · Partly cloudy", pvg["subtext"])
+        self.assertIn("⛅ 14°C · AQI 42", pvg["subtext"])
         self.assertIn("↑6:41AM ↓4:52PM (10h11m)", pvg["subtext"])
         self.assertEqual(pvg["submenus"][0]["text"], "Copy time")
         self.assertEqual(pvg["submenus"][1]["text"], "Copy conversion")
