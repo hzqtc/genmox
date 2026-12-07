@@ -543,7 +543,7 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                 "menus": [
                     {
                         "text": "14:30  Shanghai (PVG)",
-                        "subtext": "⛅ 18°C · AQI 42 · ↑6:41AM ↓4:52PM (10h11m)",
+                        "subtext": "\u2601\uFE0E 18°C · AQI 42 · ↑6:41AM ↓4:52PM (10h11m)",
                         "badge": "+16h · Tomorrow",
                         "imagesymbol": "sun.max.fill",
                         "imagecolor": "#FACC15",
@@ -551,7 +551,7 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                     },
                     {
                         "text": "01:30  New York (NYC)",
-                        "subtext": "🌙 8°C · AQI 24 · ↑7:07AM ↓4:28PM (9h21m)",
+                        "subtext": "\u263E 8°C · AQI 24 · ↑7:07AM ↓4:28PM (9h21m)",
                         "badge": "+3h · Tomorrow",
                         "imagesymbol": "moon.stars.fill",
                         "imagecolor": "#4F46E5",
@@ -559,7 +559,7 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                     },
                     {
                         "text": "07:30  Zurich (ZRH)",
-                        "subtext": "🌧️ 2°C · AQI 18 · ↑8:02AM ↓4:36PM (8h34m)",
+                        "subtext": "\u2602\uFE0E 2°C · AQI 18 · ↑8:02AM ↓4:36PM (8h34m)",
                         "badge": "+9h · Tomorrow",
                         "imagesymbol": "sunrise.fill",
                         "imagecolor": "#FBBF24",
@@ -567,7 +567,7 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                     },
                     {
                         "text": "16:30  Tokyo (TYO)",
-                        "subtext": "🌤️ 15°C · AQI 31 · ↑6:37AM ↓4:28PM (9h51m)",
+                        "subtext": "\u2600\uFE0E 15°C · AQI 31 · ↑6:37AM ↓4:28PM (9h51m)",
                         "badge": "+17h · Tomorrow",
                         "imagesymbol": "sunset.fill",
                         "imagecolor": "#FB923C",

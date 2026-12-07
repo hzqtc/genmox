@@ -44,27 +44,21 @@ CITY_CODES: dict[str, str] = {
     "Pacific/Auckland": "AKL",
 }
 
-def weather_emoji(code: int, is_day: bool = True) -> str:
-    """Map WMO weather code + day/night flag to a compact weather emoji."""
-    if code == 0:
-        return "☀️" if is_day else "🌙"
-    if code == 1:
-        return "🌤️" if is_day else "🌙"
-    if code == 2:
-        return "⛅" if is_day else "☁️"
-    if code == 3:
-        return "☁️"
+def weather_icon(code: int, is_day: bool = True) -> str:
+    """Map WMO weather code + day/night flag to a monochrome text symbol."""
+    if code in (0, 1):
+        return "\u2600\uFE0E" if is_day else "\u263E"  # ☀︎ / ☾
+    if code in (2, 3):
+        return "\u2601\uFE0E"  # ☁︎
     if code in (45, 48):
-        return "🌫️"
-    if code in (51, 53, 55, 56, 57):
-        return "🌦️"
-    if code in (61, 63, 65, 66, 67, 80, 81, 82):
-        return "🌧️"
+        return "Fog"
+    if code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82):
+        return "\u2602\uFE0E"  # ☂︎
     if code in (71, 73, 75, 77, 85, 86):
-        return "❄️"
+        return "\u2744\uFE0E"  # ❄︎
     if code in (95, 96, 99):
-        return "⛈️"
-    return "🌡️"
+        return "\u26A1\uFE0E"  # ⚡︎
+    return ""
 
 
 def parse_zone_arg(arg: str) -> tuple[str, str, str]:
@@ -349,7 +343,7 @@ def build_output(
             wcode = weather.get("weather_code")
             is_day = bool(weather.get("is_day", 1))
             if isinstance(temp_c, (int, float)):
-                icon = weather_emoji(int(wcode), is_day=is_day) if isinstance(wcode, (int, float)) else ""
+                icon = weather_icon(int(wcode), is_day=is_day) if isinstance(wcode, (int, float)) else ""
                 sub_parts.append(f"{icon} {round(temp_c)}°C" if icon else f"{round(temp_c)}°C")
             us_aqi = weather.get("us_aqi")
             if isinstance(us_aqi, (int, float)):
