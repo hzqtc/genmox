@@ -60,8 +60,8 @@ GenMoX is a lightweight, scriptable menu bar monitor for macOS. Instead of runni
       <img src="screenshots/now-playing.png" alt="Now playing monitor"/>
     </td>
     <td width="50%" valign="top">
-      <strong><a href="monitors/world-clock/world-clock.sh">World Clock</a></strong><br/>
-      Multi-timezone clock with day/night indicators, UTC offsets, and daily sunrise/sunset durations.<br/><br/>
+      <strong><a href="monitors/world-clock/main.py">World Clock</a></strong><br/>
+      Compact menu bar clock with working-hours swatches, local-relative offsets, live Open-Meteo weather &amp; sunrise/sunset, DST alerts, and copy/overlap submenus.<br/><br/>
       <img src="screenshots/world-clock.png" alt="World clock monitor"/>
     </td>
   </tr>
@@ -96,8 +96,8 @@ The config file is a JSON array of monitor definitions (see [sample-genmox.json]
 [
   {
     "name": "World clock",
-    "command": "/path/to/monitors/world-clock/world-clock.sh",
-    "args": ["Asia/Shanghai", "America/New_York", "Europe/Zurich"],
+    "command": "/opt/homebrew/bin/python3",
+    "args": ["/path/to/monitors/world-clock/main.py", "Asia/Shanghai", "America/New_York", "Europe/Zurich"],
     "interval": 30,
     "pause_when_open": false
   }

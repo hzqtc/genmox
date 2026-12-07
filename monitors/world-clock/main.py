@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+"""GenMoX world clock monitor with availability swatches, live weather, sunrise/sunset, and copy submenus."""
+
+from __future__ import annotations
+
+import datetime
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+CACHE_FILE = Path("/tmp/genmox-world-clock-cache.json")
+WEATHER_TTL_SECONDS = 1800
+HTTP_TIMEOUT = 6
+
+CITY_CODES: dict[str, str] = {
+    "Asia/Shanghai": "PVG",
+    "Asia/Beijing": "PEK",
+    "Asia/Hong_Kong": "HKG",
+    "Asia/Taipei": "TPE",
+    "Asia/Tokyo": "TYO",
+    "Asia/Seoul": "SEL",
+    "Asia/Singapore": "SIN",
+    "Asia/Kolkata": "DEL",
+    "Asia/Dubai": "DXB",
+    "Europe/London": "LON",
+    "Europe/Zurich": "ZRH",
+    "Europe/Paris": "PAR",
+    "Europe/Berlin": "BER",
+    "Europe/Amsterdam": "AMS",
+    "America/New_York": "NYC",
+    "America/Los_Angeles": "LAX",
+    "America/Chicago": "CHI",
+    "America/Denver": "DEN",
+    "America/Toronto": "YYZ",
+    "America/Vancouver": "YVR",
+    "Australia/Sydney": "SYD",
+    "Pacific/Auckland": "AKL",
+}
+
+WMO_WEATHER_LABELS: dict[int, str] = {
+    0: "Clear",
+    1: "Mostly clear",
+    2: "Partly cloudy",
+    3: "Overcast",
+    45: "Fog",
+    48: "Rime fog",
+    51: "Light drizzle",
+    53: "Drizzle",
+    55: "Heavy drizzle",
+    56: "Freezing drizzle",
+    57: "Freezing drizzle",
+    61: "Light rain",
+    63: "Rain",
+    65: "Heavy rain",
+    66: "Freezing rain",
+    67: "Freezing rain",
+    71: "Light snow",
+    73: "Snow",
+    75: "Heavy snow",
+    77: "Snow grains",
+    80: "Light showers",
+    81: "Showers",
+    82: "Heavy showers",
+    85: "Snow showers",
+    86: "Heavy snow showers",
+    95: "Thunderstorm",
+    96: "Thunderstorm",
+    99: "Severe thunderstorm",
+}
+
+
+def parse_zone_arg(arg: str) -> tuple[str, str, str]:
+    """Parse `Asia/Shanghai` or `PVG=Asia/Shanghai` into `(tz_name, city_name, short_code)`."""
+    custom_code = ""
+    tz_name = arg.strip()
+    if "=" in tz_name:
+        custom_code, tz_name = tz_name.split("=", 1)
+        custom_code = custom_code.strip().upper()
+        tz_name = tz_name.strip()
+
+    city = tz_name.split("/")[-1].replace("_", " ")
+    if custom_code:
+        code = custom_code
+    elif tz_name in CITY_CODES:
+        code = CITY_CODES[tz_name]
+    else:
+        letters = "".join(ch for ch in city if ch.isalpha()).upper()
+        code = letters[:3] or tz_name[:3].upper()
+    return tz_name, city, code
+
+
+def availability_color(hour: int) -> str:
+    """Return swatch color for local time of day: green (work), amber (shoulder), gray (night)."""
+    if 9 <= hour < 18:
+        return "#66CC99"
+    if (7 <= hour < 9) or (18 <= hour < 22):
+        return "#F59E0B"
+    return "#636366"
+
+
+def format_relative_badge(local_dt: datetime.datetime, target_dt: datetime.datetime) -> str:
+    """Format offset relative to local time + day delta (e.g. `+16h · Tomorrow`)."""
+    local_off = local_dt.utcoffset() or datetime.timedelta(0)
+    target_off = target_dt.utcoffset() or datetime.timedelta(0)
+    diff_mins = int((target_off - local_off).total_seconds() // 60)
+
+    if diff_mins == 0:
+        off_str = "Local"
+    else:
+        sign = "+" if diff_mins > 0 else "-"
+        abs_mins = abs(diff_mins)
+        h, m = divmod(abs_mins, 60)
+        off_str = f"{sign}{h}h{m}m" if m else f"{sign}{h}h"
+
+    day_delta = (target_dt.date() - local_dt.date()).days
+    if day_delta == 1:
+        return f"{off_str} · Tomorrow"
+    if day_delta == -1:
+        return f"{off_str} · Yesterday"
+    if day_delta > 1 or day_delta < -1:
+        return f"{off_str} · {target_dt.strftime('%b %-d')}"
+    return off_str
+
+
+def upcoming_dst_notice(target_dt: datetime.datetime, tz: ZoneInfo, horizon_days: int = 14) -> str:
+    """Return a short notice if `tz` changes UTC offset within `horizon_days`, else empty."""
+    base_off = target_dt.utcoffset()
+    if base_off is None:
+        return ""
+    for days in range(1, horizon_days + 1):
+        probe = (target_dt + datetime.timedelta(days=days)).astimezone(tz)
+        probe_off = probe.utcoffset()
+        if probe_off is not None and probe_off != base_off:
+            verb = "starts" if probe_off > base_off else "ends"
+            when = "tomorrow" if days == 1 else f"in {days}d"
+            return f"DST {verb} {when}"
+    return ""
+
+
+def compute_work_overlap(local_dt: datetime.datetime, target_dt: datetime.datetime) -> str:
+    """Describe overlapping 09:00–18:00 work hours between local and target timezones."""
+    local_tz = local_dt.tzinfo
+    target_tz = target_dt.tzinfo
+    if local_tz is None or target_tz is None:
+        return ""
+
+    # Check each of the 24 hours starting from today 00:00 local time
+    start_local = local_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+    overlap_hours: list[int] = []
+    for h in range(24):
+        probe_local = start_local + datetime.timedelta(hours=h)
+        probe_target = probe_local.astimezone(target_tz)
+        if 9 <= probe_local.hour < 18 and 9 <= probe_target.hour < 18:
+            overlap_hours.append(h)
+
+    if not overlap_hours:
+        return "No 9–6 work overlap"
+
+    first_h = overlap_hours[0]
+    last_h = overlap_hours[-1] + 1
+    if 9 <= local_dt.hour < 18 and 9 <= target_dt.hour < 18:
+        return f"In work overlap now ({first_h:02d}:00–{last_h:02d}:00 local)"
+    return f"Work overlap: {first_h:02d}:00–{last_h:02d}:00 local"
+
+
+def _http_get_json(url: str) -> dict[str, Any] | None:
+    req = urllib.request.Request(url, headers={"User-Agent": "GenMoX-WorldClock/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return data if isinstance(data, dict) else None
+    except (OSError, urllib.error.URLError, json.JSONDecodeError):
+        return None
+
+
+def load_cache(path: Path = CACHE_FILE) -> dict[str, Any]:
+    if not path.is_file():
+        return {"coords": {}, "weather": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {
+                "coords": dict(data.get("coords") or {}),
+                "weather": dict(data.get("weather") or {}),
+            }
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {"coords": {}, "weather": {}}
+
+
+def save_cache(cache: dict[str, Any], path: Path = CACHE_FILE) -> None:
+    try:
+        path.write_text(json.dumps(cache), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def fetch_city_weather(
+    tz_name: str,
+    city: str,
+    cache: dict[str, Any],
+    now_ts: float,
+) -> tuple[dict[str, Any] | None, dict[str, float] | None]:
+    """Return `(weather_dict, new_coords_if_fetched)` using cached Open-Meteo data."""
+    cached_w = cache["weather"].get(tz_name)
+    if (
+        isinstance(cached_w, dict)
+        and (now_ts - float(cached_w.get("fetched_at") or 0)) < WEATHER_TTL_SECONDS
+    ):
+        return cached_w, None
+
+    coords = cache["coords"].get(tz_name)
+    new_coords: dict[str, float] | None = None
+    if not (isinstance(coords, dict) and "lat" in coords and "lon" in coords):
+        q = urllib.parse.urlencode({"name": city, "count": 1, "language": "en", "format": "json"})
+        geo = _http_get_json(f"https://geocoding-api.open-meteo.com/v1/search?{q}")
+        results = (geo or {}).get("results") or []
+        if not results:
+            return cached_w if isinstance(cached_w, dict) else None, None
+        lat = float(results[0]["latitude"])
+        lon = float(results[0]["longitude"])
+        coords = {"lat": lat, "lon": lon}
+        new_coords = coords
+
+    params = urllib.parse.urlencode(
+        {
+            "latitude": coords["lat"],
+            "longitude": coords["lon"],
+            "current": "temperature_2m,weather_code",
+            "daily": "sunrise,sunset",
+            "timezone": tz_name,
+            "forecast_days": 1,
+        }
+    )
+    resp = _http_get_json(f"https://api.open-meteo.com/v1/forecast?{params}")
+    if not resp:
+        return cached_w if isinstance(cached_w, dict) else None, new_coords
+
+    current = resp.get("current") or {}
+    daily = resp.get("daily") or {}
+    sunrise_list = daily.get("sunrise") or []
+    sunset_list = daily.get("sunset") or []
+
+    weather: dict[str, Any] = {
+        "temp_c": current.get("temperature_2m"),
+        "weather_code": current.get("weather_code"),
+        "sunrise": sunrise_list[0] if sunrise_list else "",
+        "sunset": sunset_list[0] if sunset_list else "",
+        "fetched_at": now_ts,
+    }
+    return weather, new_coords
+
+
+def format_sun_summary(sunrise_iso: str, sunset_iso: str) -> str:
+    """Format `2026-12-07T06:41` + `2026-12-07T16:52` into `↑6:41AM ↓4:52PM (10h11m)`."""
+    if not sunrise_iso or not sunset_iso:
+        return ""
+    try:
+        sr = datetime.datetime.fromisoformat(sunrise_iso)
+        ss = datetime.datetime.fromisoformat(sunset_iso)
+    except ValueError:
+        return ""
+    mins = max(0, int((ss - sr).total_seconds() // 60))
+    h, m = divmod(mins, 60)
+    sr_str = sr.strftime("%-I:%M%p")
+    ss_str = ss.strftime("%-I:%M%p")
+    return f"↑{sr_str} ↓{ss_str} ({h}h{m:02d}m)"
+
+
+def build_output(
+    zone_args: list[str],
+    now_local: datetime.datetime,
+    weather_by_tz: dict[str, dict[str, Any] | None],
+) -> dict[str, Any]:
+    menus: list[dict[str, Any]] = []
+    bar_text = ""
+
+    for idx, arg in enumerate(zone_args):
+        tz_name, city, code = parse_zone_arg(arg)
+        try:
+            tz = ZoneInfo(tz_name)
+        except ZoneInfoNotFoundError:
+            menus.append({"text": f"Unknown timezone: {tz_name}", "imagecolor": "#FF9E6D"})
+            continue
+
+        target_dt = now_local.astimezone(tz)
+        time_24 = target_dt.strftime("%H:%M")
+        time_12 = target_dt.strftime("%-I:%M %p")
+        tz_abbr = target_dt.tzname() or ""
+        local_abbr = now_local.tzname() or ""
+
+        if idx == 0:
+            bar_text = f"{code} {time_24}"
+
+        weather = weather_by_tz.get(tz_name)
+        sub_parts: list[str] = []
+        if isinstance(weather, dict):
+            temp_c = weather.get("temp_c")
+            wcode = weather.get("weather_code")
+            if isinstance(temp_c, (int, float)):
+                label = WMO_WEATHER_LABELS.get(int(wcode), "") if isinstance(wcode, (int, float)) else ""
+                sub_parts.append(f"{round(temp_c)}°C · {label}" if label else f"{round(temp_c)}°C")
+            sun = format_sun_summary(str(weather.get("sunrise") or ""), str(weather.get("sunset") or ""))
+            if sun:
+                sub_parts.append(sun)
+
+        dst_note = upcoming_dst_notice(target_dt, tz)
+        if dst_note:
+            sub_parts.append(dst_note)
+
+        copy_time = f"{time_12} {tz_abbr} ({target_dt.strftime('%a, %b %-d')})".strip()
+        day_suffix = (
+            f" ({target_dt.strftime('%a')})"
+            if target_dt.date() != now_local.date()
+            else ""
+        )
+        copy_conv = (
+            f"{now_local.strftime('%-I:%M %p')} {local_abbr} → "
+            f"{time_12} {tz_abbr}{day_suffix}"
+        )
+        overlap_text = compute_work_overlap(now_local, target_dt)
+        time_is_url = f"https://time.is/{city.replace(' ', '_')}"
+
+        submenus: list[dict[str, Any]] = [
+            {"text": "Copy time", "subtext": copy_time, "copy": copy_time},
+            {"text": "Copy conversion", "subtext": copy_conv, "copy": copy_conv},
+            {"text": "-"},
+        ]
+        if overlap_text:
+            submenus.append({"text": overlap_text})
+            submenus.append({"text": "-"})
+        submenus.append({"text": "Open on time.is", "click": ["/usr/bin/open", time_is_url]})
+
+        menus.append(
+            {
+                "text": f"{time_24}  {city}",
+                "subtext": " · ".join(sub_parts) if sub_parts else target_dt.strftime("%a, %b %-d"),
+                "badge": format_relative_badge(now_local, target_dt),
+                "imagecolor": availability_color(target_dt.hour),
+                "submenus": submenus,
+            }
+        )
+
+    return {
+        "text": bar_text or "Clock",
+        "menus": menus,
+    }
+
+
+def main() -> None:
+    zone_args = sys.argv[1:]
+    if not zone_args:
+        print(json.dumps({"text": "No timezones", "menus": [{"text": "Pass timezone args (e.g. Asia/Shanghai)"}]}))
+        return
+
+    now_local = datetime.datetime.now().astimezone()
+    now_ts = time.time()
+    cache = load_cache()
+    parsed = [parse_zone_arg(a) for a in zone_args]
+
+    weather_by_tz: dict[str, dict[str, Any] | None] = {}
+    cache_dirty = False
+
+    def _worker(item: tuple[str, str, str]) -> tuple[str, dict[str, Any] | None, dict[str, float] | None]:
+        tz_name, city, _ = item
+        w, new_coords = fetch_city_weather(tz_name, city, cache, now_ts)
+        return tz_name, w, new_coords
+
+    with ThreadPoolExecutor(max_workers=min(8, len(parsed))) as pool:
+        for tz_name, w, new_coords in pool.map(_worker, parsed):
+            weather_by_tz[tz_name] = w
+            if new_coords is not None:
+                cache["coords"][tz_name] = new_coords
+                cache_dirty = True
+            if w is not None and w.get("fetched_at") == now_ts:
+                cache["weather"][tz_name] = w
+                cache_dirty = True
+
+    if cache_dirty:
+        save_cache(cache)
+
+    print(json.dumps(build_output(zone_args, now_local, weather_by_tz)))
+
+
+if __name__ == "__main__":
+    main()
