@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import ssl
 import threading
 import time
@@ -13,6 +14,7 @@ import paho.mqtt.client as mqtt
 from config import (
     DEFAULT_MQTT_TIMEOUT_SECONDS,
     PUSHALL_INTERVAL_SECONDS,
+    TCP_PROBE_TIMEOUT_SECONDS,
     deep_merge_print,
 )
 
@@ -79,6 +81,14 @@ def fetch_printer_report(
             # Stop waiting as soon as we have enough state to render the menu.
             if "gcode_state" in merged:
                 received_event.set()
+
+    # Fast TCP reachability probe so a powered-off printer fails in <=1s
+    # instead of blocking on the OS default TCP connect timeout.
+    try:
+        with socket.create_connection((ip, port), timeout=min(timeout, TCP_PROBE_TIMEOUT_SECONDS)):
+            pass
+    except OSError:
+        return None, last_pushall
 
     client = mqtt.Client(callback_api_version=mqtt.CallbackAPIVersion.VERSION2)
     client.username_pw_set("bblp", access_code)

@@ -4,9 +4,16 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
-from config import DEFAULT_MQTT_TIMEOUT_SECONDS, load_env, load_state, save_state
+from config import (
+    DEFAULT_MQTT_TIMEOUT_SECONDS,
+    DISCOVERY_INTERVAL_SECONDS,
+    load_env,
+    load_state,
+    save_state,
+)
 from discovery import discover_printer
 from mqtt_client import fetch_printer_report
 from render import (
@@ -31,6 +38,7 @@ def main() -> None:
     state = load_state()
     cached_print = state.get("print") if isinstance(state.get("print"), dict) else {}
     last_pushall = float(state.get("last_pushall") or 0.0)
+    last_discovery = float(state.get("last_discovery") or 0.0)
     prev_notified = str(state.get("last_notified_state") or "")
     discovered_ip = str(state.get("discovered_ip") or "")
     discovered_name = str(state.get("discovered_name") or "")
@@ -40,7 +48,8 @@ def main() -> None:
     printer_name = env.get("BAMBU_NAME") or discovered_name or "Bambu Lab"
 
     # First-run discovery when no IP has been cached yet.
-    if not ip:
+    if not ip and (time.time() - last_discovery >= DISCOVERY_INTERVAL_SECONDS):
+        last_discovery = time.time()
         found_ip, found_name = discover_printer(serial)
         if found_ip:
             ip = found_ip
@@ -62,8 +71,10 @@ def main() -> None:
             timeout=timeout,
         )
 
-    # Fallback: if the cached IP stopped responding (e.g. DHCP change), re-discover via SSDP.
-    if merged_print is None:
+    # Fallback: if the cached IP stopped responding (e.g. DHCP change), re-discover via SSDP
+    # at most once per DISCOVERY_INTERVAL_SECONDS so offline polls stay fast.
+    if merged_print is None and (time.time() - last_discovery >= DISCOVERY_INTERVAL_SECONDS):
+        last_discovery = time.time()
         found_ip, found_name = discover_printer(serial)
         if found_name:
             discovered_name = found_name
@@ -82,6 +93,19 @@ def main() -> None:
             )
 
     if merged_print is None:
+        if last_discovery != float(state.get("last_discovery") or 0.0) or (
+            discovered_name and discovered_name != str(state.get("discovered_name") or "")
+        ):
+            save_state(
+                {
+                    "print": cached_print,
+                    "last_pushall": last_pushall,
+                    "last_discovery": last_discovery,
+                    "last_notified_state": prev_notified,
+                    "discovered_ip": discovered_ip or ip,
+                    "discovered_name": discovered_name,
+                }
+            )
         print(json.dumps(build_output(printer_name, None, online=False)))
         return
 
@@ -93,6 +117,7 @@ def main() -> None:
         {
             "print": merged_print,
             "last_pushall": new_pushall,
+            "last_discovery": last_discovery,
             "last_notified_state": new_notified,
             "discovered_ip": discovered_ip or ip,
             "discovered_name": discovered_name,

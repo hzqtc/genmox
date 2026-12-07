@@ -124,6 +124,21 @@ class TestBambuPrinterMonitor(unittest.TestCase):
         self.assertEqual(headers["usn"], "03900D572401691")
         self.assertEqual(headers["devname.bambu.com"], "Bambu A1")
 
+    def test_fetch_printer_report_fails_fast_on_closed_port(self):
+        from mqtt_client import fetch_printer_report
+
+        merged, pushall = fetch_printer_report(
+            ip="127.0.0.1",
+            serial="03900D572401691",
+            access_code="12345678",
+            cached_print={},
+            last_pushall=0.0,
+            port=1,
+            timeout=1.0,
+        )
+        self.assertIsNone(merged)
+        self.assertEqual(pushall, 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

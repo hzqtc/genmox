@@ -14,11 +14,14 @@ STATE_FILE = SCRIPT_DIR / ".state.json"
 # Bambu P1/A1 firmware throttles full `pushall` snapshots to once every 5 minutes.
 PUSHALL_INTERVAL_SECONDS = 300
 DEFAULT_MQTT_TIMEOUT_SECONDS = 5.0
+TCP_PROBE_TIMEOUT_SECONDS = 1.0
 
 # Bambu LAN SSDP discovery broadcasts NOTIFY packets on UDP 2021 (not standard 1900).
 SSDP_MULTICAST_GROUP = "239.255.255.250"
 SSDP_PORT = 2021
 SSDP_TIMEOUT_SECONDS = 6.0
+# Avoid blocking 6s on SSDP every 15s poll while the printer is powered off.
+DISCOVERY_INTERVAL_SECONDS = 300
 
 _ENV_KEYS = (
     "BAMBU_IP",
