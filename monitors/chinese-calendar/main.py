@@ -40,7 +40,6 @@ LUNAR_FESTIVALS = {
 ZH_NUMS = "〇一二三四五六七八九十"
 
 ZODIACS = "鼠牛虎兔龙蛇马羊猴鸡狗猪"
-ZODIAC_EMOJIS = "🐭🐮🐯🐰🐉🐍🐴🐑🐵🐔🐶🐷"
 
 ZH_HOURS = "子丑丑寅寅卯卯辰辰巳巳午午未未申申酉酉戌戌亥亥子"
 
@@ -71,7 +70,6 @@ def main():
     summary = f"{lunar_month}月{lunar_day}"
 
     zodiac = ZODIACS[(lunar_date.lunar_year - 1900) % 12]
-    zodiac_emoji = ZODIAC_EMOJIS[(lunar_date.lunar_year - 1900) % 12]
 
     festival_date, festival = next_festival(lunar_date)
     festival_month = format_lunar_month(
@@ -119,11 +117,11 @@ def main():
     msg = {
         "text": summary,
         "imagesymbol": lunar_moon_symbol(lunar_date.lunar_day),
-        "tooltip": f"{lunar_year}年 {lunar_month}月{lunar_day} · {zodiac_emoji} {zodiac}年 · {shichen}",
+        "tooltip": f"{lunar_year}年 {lunar_month}月{lunar_day} · {zodiac}年 · {shichen}",
         "menus": [
             {
                 "text": f"今天是：{lunar_year}年 {lunar_month}月{lunar_day}",
-                "badge": f"{zodiac_emoji} {zodiac}年",
+                "subtext": f"{zodiac}年",
                 "click": ["/usr/bin/open", wiki_url(f"{lunar_month}月{lunar_day}")],
             },
             {

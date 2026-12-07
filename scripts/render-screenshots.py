@@ -223,7 +223,7 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                 "menus": [
                     {
                         "text": "今天是：丙午年 十月廿七",
-                        "badge": "🐴 马年",
+                        "subtext": "马年",
                         "click": "open",
                     },
                     {
