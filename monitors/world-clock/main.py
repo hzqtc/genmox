@@ -68,15 +68,22 @@ def weather_emoji(code: int, is_day: bool = True) -> str:
 
 
 def parse_zone_arg(arg: str) -> tuple[str, str, str]:
-    """Parse `Asia/Shanghai` or `PVG=Asia/Shanghai` into `(tz_name, city_name, short_code)`."""
+    """Parse `Asia/Shanghai`, `PVG=Asia/Shanghai`, or `BLR:Bangalore=Asia/Kolkata` into `(tz_name, city_name, short_code)`."""
     custom_code = ""
+    custom_city = ""
     tz_name = arg.strip()
     if "=" in tz_name:
-        custom_code, tz_name = tz_name.split("=", 1)
-        custom_code = custom_code.strip().upper()
+        prefix, tz_name = tz_name.split("=", 1)
+        prefix = prefix.strip()
         tz_name = tz_name.strip()
+        if ":" in prefix:
+            custom_code, custom_city = prefix.split(":", 1)
+            custom_code = custom_code.strip().upper()
+            custom_city = custom_city.strip()
+        else:
+            custom_code = prefix.upper()
 
-    city = tz_name.split("/")[-1].replace("_", " ")
+    city = custom_city or tz_name.split("/")[-1].replace("_", " ")
     if custom_code:
         code = custom_code
     elif tz_name in CITY_CODES:
@@ -221,6 +228,10 @@ def save_cache(cache: dict[str, Any], path: Path = CACHE_FILE) -> None:
         pass
 
 
+def _city_cache_key(tz_name: str, city: str) -> str:
+    return f"{tz_name}:{city}"
+
+
 def fetch_city_weather(
     tz_name: str,
     city: str,
@@ -228,14 +239,15 @@ def fetch_city_weather(
     now_ts: float,
 ) -> tuple[dict[str, Any] | None, dict[str, float] | None]:
     """Return `(weather_dict, new_coords_if_fetched)` using cached Open-Meteo data."""
-    cached_w = cache["weather"].get(tz_name)
+    key = _city_cache_key(tz_name, city)
+    cached_w = cache["weather"].get(key)
     if (
         isinstance(cached_w, dict)
         and (now_ts - float(cached_w.get("fetched_at") or 0)) < WEATHER_TTL_SECONDS
     ):
         return cached_w, None
 
-    coords = cache["coords"].get(tz_name)
+    coords = cache["coords"].get(key)
     new_coords: dict[str, float] | None = None
     if not (isinstance(coords, dict) and "lat" in coords and "lon" in coords):
         q = urllib.parse.urlencode({"name": city, "count": 1, "language": "en", "format": "json"})
@@ -330,7 +342,7 @@ def build_output(
         if idx == 0:
             bar_text = f"{code} {time_24}"
 
-        weather = weather_by_tz.get(tz_name)
+        weather = weather_by_tz.get(_city_cache_key(tz_name, city)) or weather_by_tz.get(tz_name)
         sub_parts: list[str] = []
         if isinstance(weather, dict):
             temp_c = weather.get("temp_c")
@@ -408,16 +420,16 @@ def main() -> None:
     def _worker(item: tuple[str, str, str]) -> tuple[str, dict[str, Any] | None, dict[str, float] | None]:
         tz_name, city, _ = item
         w, new_coords = fetch_city_weather(tz_name, city, cache, now_ts)
-        return tz_name, w, new_coords
+        return _city_cache_key(tz_name, city), w, new_coords
 
     with ThreadPoolExecutor(max_workers=min(8, len(parsed))) as pool:
-        for tz_name, w, new_coords in pool.map(_worker, parsed):
-            weather_by_tz[tz_name] = w
+        for key, w, new_coords in pool.map(_worker, parsed):
+            weather_by_tz[key] = w
             if new_coords is not None:
-                cache["coords"][tz_name] = new_coords
+                cache["coords"][key] = new_coords
                 cache_dirty = True
             if w is not None and w.get("fetched_at") == now_ts:
-                cache["weather"][tz_name] = w
+                cache["weather"][key] = w
                 cache_dirty = True
 
     if cache_dirty:

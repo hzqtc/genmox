@@ -19,6 +19,7 @@ class TestWorldClockMonitor(unittest.TestCase):
         self.assertEqual(parse_zone_arg("Asia/Shanghai"), ("Asia/Shanghai", "Shanghai", "PVG"))
         self.assertEqual(parse_zone_arg("America/New_York"), ("America/New_York", "New York", "NYC"))
         self.assertEqual(parse_zone_arg("SHA=Asia/Shanghai"), ("Asia/Shanghai", "Shanghai", "SHA"))
+        self.assertEqual(parse_zone_arg("BLR:Bangalore=Asia/Kolkata"), ("Asia/Kolkata", "Bangalore", "BLR"))
         self.assertEqual(parse_zone_arg("Asia/Bangkok"), ("Asia/Bangkok", "Bangkok", "BAN"))
 
     def test_time_of_day_color(self):
