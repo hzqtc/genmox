@@ -192,10 +192,11 @@ class TestClipboardMonitor(unittest.TestCase):
             self.assertEqual(path_item["submenus"][0]["text"], "Reveal in Finder")
             self.assertEqual(path_item["submenus"][0]["click"], ["/usr/bin/open", "-R", tmpfile.name])
 
-            # Text item has truncated preview
+            # Text item has truncated preview; full text tooltip lives on its Copy submenu item
             text_item = data_items[4]
             self.assertTrue(text_item["text"].endswith("…"))
             self.assertNotIn("tooltip", text_item)
+            self.assertEqual(text_item["submenus"][0]["tooltip"], long_text)
 
         # Verify extract_colors still works
         self.assertEqual(extract_colors("coral")["coral"].lower(), "#ff7f50")

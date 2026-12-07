@@ -121,13 +121,17 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
         items = [{"text": "URLs", "sectionheader": True}]
         for url in urls:
             title, subtext = _url_display(url)
+            copy_sub = _truncate(url, MAX_SUBTEXT_LEN)
+            copy_item: dict[str, Any] = {"text": "Copy URL", "subtext": copy_sub, "copy": url}
+            if copy_sub != url:
+                copy_item["tooltip"] = url
             items.append(
                 {
                     "text": title,
                     "subtext": subtext,
                     "submenus": [
                         {"text": "Open", "click": ["/usr/bin/open", url]},
-                        {"text": "Copy URL", "subtext": _truncate(url, MAX_SUBTEXT_LEN), "copy": url},
+                        copy_item,
                         {"text": "-"},
                         _delete_submenu_item(script_path, "urls", url),
                     ],
@@ -138,18 +142,22 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
     if paths:
         items = [{"text": "Paths", "sectionheader": True}]
         for path in paths:
-            short = _truncate_middle(_shorten_home(path), MAX_SUBTEXT_LEN)
+            short_full = _shorten_home(path)
+            short = _truncate_middle(short_full, MAX_SUBTEXT_LEN)
             base = _truncate(os.path.basename(path.rstrip("/")) or path, MAX_PREVIEW_LEN)
             is_dir = os.path.isdir(path)
             finder_cmd = ["/usr/bin/open", path] if is_dir else ["/usr/bin/open", "-R", path]
             finder_label = "Open in Finder" if is_dir else "Reveal in Finder"
+            copy_item = {"text": "Copy path", "subtext": short, "copy": path}
+            if short != short_full:
+                copy_item["tooltip"] = path
             items.append(
                 {
                     "text": base,
                     "subtext": short,
                     "submenus": [
                         {"text": finder_label, "click": finder_cmd},
-                        {"text": "Copy path", "subtext": short, "copy": path},
+                        copy_item,
                         {"text": "-"},
                         _delete_submenu_item(script_path, "paths", path),
                     ],
@@ -161,11 +169,14 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
         items = [{"text": "Text", "sectionheader": True}]
         for txt in texts:
             preview = _truncate(txt, MAX_PREVIEW_LEN)
+            copy_item = {"text": "Copy", "copy": txt}
+            if preview != txt:
+                copy_item["tooltip"] = txt
             items.append(
                 {
                     "text": preview,
                     "submenus": [
-                        {"text": "Copy", "copy": txt},
+                        copy_item,
                         {"text": "-"},
                         _delete_submenu_item(script_path, "texts", txt),
                     ],
