@@ -129,6 +129,7 @@ def main():
             {
                 "text": f"当前时辰：{shichen_char}时 ({shichen_range})",
                 "subtext": f"{shichen_alias} · {shichen}",
+                "click": ["/usr/bin/open", wiki_url(f"{shichen_char}时")],
             },
             {
                 "text": f"月相：{moon['name']} ({moon['illumination']}%)",
