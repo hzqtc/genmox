@@ -540,28 +540,28 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                 "text": "PVG 14:30",
                 "menus": [
                     {
-                        "text": "14:30  Shanghai",
+                        "text": "14:30  Shanghai (PVG)",
                         "subtext": "⛅ 18°C · AQI 42 · ↑6:41AM ↓4:52PM (10h11m)",
                         "badge": "+16h · Tomorrow",
                         "imagecolor": "#66CC99",
                         "submenus": [{"text": "Copy time"}],
                     },
                     {
-                        "text": "01:30  New York",
+                        "text": "01:30  New York (NYC)",
                         "subtext": "🌙 8°C · AQI 24 · ↑7:07AM ↓4:28PM (9h21m)",
                         "badge": "+3h · Tomorrow",
                         "imagecolor": "#636366",
                         "submenus": [{"text": "Copy time"}],
                     },
                     {
-                        "text": "07:30  Zurich",
+                        "text": "07:30  Zurich (ZRH)",
                         "subtext": "🌧️ 2°C · AQI 18 · ↑8:02AM ↓4:36PM (8h34m)",
                         "badge": "+9h · Tomorrow",
                         "imagecolor": "#F59E0B",
                         "submenus": [{"text": "Copy time"}],
                     },
                     {
-                        "text": "15:30  Tokyo",
+                        "text": "15:30  Tokyo (TYO)",
                         "subtext": "🌤️ 15°C · AQI 31 · ↑6:37AM ↓4:28PM (9h51m)",
                         "badge": "+17h · Tomorrow",
                         "imagecolor": "#66CC99",

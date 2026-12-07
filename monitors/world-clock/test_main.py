@@ -91,7 +91,7 @@ class TestWorldClockMonitor(unittest.TestCase):
         self.assertNotIn("imagesymbol", out)
         self.assertEqual(len(out["menus"]), 2)
         pvg = out["menus"][0]
-        self.assertEqual(pvg["text"], "14:30  Shanghai")
+        self.assertEqual(pvg["text"], "14:30  Shanghai (PVG)")
         self.assertEqual(pvg["imagecolor"], "#66CC99")
         self.assertEqual(pvg["badge"], "+16h · Tomorrow")
         self.assertIn("⛅ 14°C · AQI 42", pvg["subtext"])

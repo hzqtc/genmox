@@ -347,7 +347,7 @@ def build_output(
 
         menus.append(
             {
-                "text": f"{time_24}  {city}",
+                "text": f"{time_24}  {city} ({code})",
                 "subtext": " · ".join(sub_parts) if sub_parts else target_dt.strftime("%a, %b %-d"),
                 "badge": format_relative_badge(now_local, target_dt),
                 "imagecolor": availability_color(target_dt.hour),
