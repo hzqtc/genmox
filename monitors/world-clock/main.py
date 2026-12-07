@@ -51,7 +51,7 @@ def weather_icon(code: int, is_day: bool = True) -> str:
     if code in (2, 3):
         return "\u2601\uFE0E"  # ☁︎
     if code in (45, 48):
-        return "Fog"
+        return "\u224B"  # ≋
     if code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82):
         return "\u2602\uFE0E"  # ☂︎
     if code in (71, 73, 75, 77, 85, 86):

@@ -71,6 +71,7 @@ class TestWorldClockMonitor(unittest.TestCase):
         self.assertEqual(weather_icon(0, is_day=True), "\u2600\uFE0E")
         self.assertEqual(weather_icon(0, is_day=False), "\u263E")
         self.assertEqual(weather_icon(2, is_day=True), "\u2601\uFE0E")
+        self.assertEqual(weather_icon(45, is_day=True), "\u224B")
         self.assertEqual(weather_icon(63, is_day=True), "\u2602\uFE0E")
         self.assertEqual(weather_icon(73, is_day=False), "\u2744\uFE0E")
         self.assertEqual(weather_icon(95, is_day=True), "\u26A1\uFE0E")
