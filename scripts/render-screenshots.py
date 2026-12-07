@@ -229,6 +229,7 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                     {
                         "text": "当前时辰：亥时 (21:00–23:00)",
                         "subtext": "人定 · 亥时二刻",
+                        "click": "open",
                     },
                     {
                         "text": "月相：残月 (14%)",
@@ -553,7 +554,7 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                         "subtext": "🌙 8°C · AQI 24 · ↑7:07AM ↓4:28PM (9h21m)",
                         "badge": "+3h · Tomorrow",
                         "imagesymbol": "moon.stars.fill",
-                        "imagecolor": "#818CF8",
+                        "imagecolor": "#4F46E5",
                         "submenus": [{"text": "Copy time"}],
                     },
                     {

@@ -28,7 +28,7 @@ class TestWorldClockMonitor(unittest.TestCase):
         self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 7, 30, tzinfo=tz), sr, ss), ("sunrise.fill", "#FBBF24"))
         self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 13, 0, tzinfo=tz), sr, ss), ("sun.max.fill", "#FACC15"))
         self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 17, 15, tzinfo=tz), sr, ss), ("sunset.fill", "#FB923C"))
-        self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 23, 0, tzinfo=tz), sr, ss), ("moon.stars.fill", "#818CF8"))
+        self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 23, 0, tzinfo=tz), sr, ss), ("moon.stars.fill", "#4F46E5"))
         # Fallback without sunrise/sunset
         self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 12, 0, tzinfo=tz))[0], "sun.max.fill")
         self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 2, 0, tzinfo=tz))[0], "moon.stars.fill")

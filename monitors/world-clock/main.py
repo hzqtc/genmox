@@ -119,7 +119,7 @@ def time_of_day_icon(
             return "sun.max.fill", "#FACC15"  # Day
         if ss_mins - 60 <= now_mins < ss_mins + 90:
             return "sunset.fill", "#FB923C"  # Evening
-        return "moon.stars.fill", "#818CF8"  # Night
+        return "moon.stars.fill", "#4F46E5"  # Night
 
     hour = target_dt.hour
     if 6 <= hour < 10:
@@ -128,7 +128,7 @@ def time_of_day_icon(
         return "sun.max.fill", "#FACC15"
     if 17 <= hour < 21:
         return "sunset.fill", "#FB923C"
-    return "moon.stars.fill", "#818CF8"
+    return "moon.stars.fill", "#4F46E5"
 
 
 def format_relative_badge(local_dt: datetime.datetime, target_dt: datetime.datetime) -> str:
