@@ -71,6 +71,22 @@ class TestChineseCalendar(unittest.TestCase):
         self.assertEqual((terms["大雪"].month, terms["大雪"].day), (12, 7))
         self.assertEqual((terms["冬至"].month, terms["冬至"].day), (12, 22))
 
+    def test_ganzhi_month_and_day(self):
+        self.assertEqual(main.format_ganzhi_day(datetime(2000, 1, 1)), "戊午")
+        self.assertEqual(main.format_ganzhi_day(datetime(2024, 2, 10)), "甲辰")
+        self.assertEqual(main.format_ganzhi_day(datetime(2026, 12, 7)), "乙卯")
+        # 2026-12-06 is before 大雪 (己亥月); 2026-12-07 is 大雪 (庚子月)
+        self.assertEqual(main.format_ganzhi_month(datetime(2026, 12, 6)), "己亥")
+        self.assertEqual(main.format_ganzhi_month(datetime(2026, 12, 7)), "庚子")
+
+    def test_upcoming_festivals_and_solar_terms(self):
+        lunar = ZhDate.from_datetime(datetime(2026, 12, 7))
+        fests = main.upcoming_festivals(lunar, count=4)
+        self.assertEqual([name for _, name in fests], ["腊八节", "小年", "除夕", "春节"])
+
+        terms = main.upcoming_solar_terms(datetime(2026, 12, 7), count=4)
+        self.assertEqual([name for _, name in terms], ["大雪", "冬至", "小寒", "大寒"])
+
 
 if __name__ == "__main__":
     unittest.main()

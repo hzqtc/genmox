@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -38,6 +38,22 @@ LUNAR_FESTIVALS = {
 }
 
 ZH_NUMS = "〇一二三四五六七八九十"
+TIAN = "甲乙丙丁戊己庚辛壬癸"
+DI = "子丑寅卯辰巳午未申酉戌亥"
+_JIE_SOLAR_TERMS = (
+    "立春",
+    "惊蛰",
+    "清明",
+    "立夏",
+    "芒种",
+    "小暑",
+    "立秋",
+    "白露",
+    "寒露",
+    "立冬",
+    "大雪",
+    "小寒",
+)
 
 ZODIACS = "鼠牛虎兔龙蛇马羊猴鸡狗猪"
 
@@ -71,7 +87,8 @@ def main():
 
     zodiac = ZODIACS[(lunar_date.lunar_year - 1900) % 12]
 
-    festival_date, festival = next_festival(lunar_date)
+    festivals = upcoming_festivals(lunar_date, count=4)
+    festival_date, festival = festivals[0]
     festival_month = format_lunar_month(
         festival_date.lunar_month, festival_date.leap_month
     )
@@ -90,8 +107,24 @@ def main():
     if festival_date == lunar_date:
         summary += f" {festival}"
 
-    solar_term_date, solar_term = solar_terms.next_solar_term(today)
-    solar_term_date = solar_term_date.replace(hour=0, minute=0, second=0, microsecond=0)
+    festival_submenus = []
+    for f_date, f_name in festivals:
+        f_month = format_lunar_month(f_date.lunar_month, f_date.leap_month)
+        f_day = format_lunar_day(f_date.lunar_day)
+        f_greg = f_date.to_datetime()
+        f_away = f_date - lunar_date
+        f_gstr = f"{f_greg.month}月{f_greg.day}日"
+        festival_submenus.append(
+            {
+                "text": f_name,
+                "badge": f"{f_month}月{f_day}",
+                "subtext": f"{f_gstr} · {f_away}天后" if f_away > 0 else f"{f_gstr} · 今天",
+                "click": ["/usr/bin/open", wiki_url(f_name)],
+            }
+        )
+
+    terms = upcoming_solar_terms(today, count=4)
+    solar_term_date, solar_term = terms[0]
     solar_term_lunar_date = ZhDate.from_datetime(solar_term_date)
     solar_term_month = format_lunar_month(
         solar_term_lunar_date.lunar_month, solar_term_lunar_date.leap_month
@@ -110,6 +143,24 @@ def main():
     if solar_term_date == today:
         summary += f" {solar_term}"
 
+    solar_term_submenus = []
+    for t_date, t_name in terms:
+        t_lunar = ZhDate.from_datetime(t_date)
+        t_month = format_lunar_month(t_lunar.lunar_month, t_lunar.leap_month)
+        t_day = format_lunar_day(t_lunar.lunar_day)
+        t_away = t_lunar - lunar_date
+        t_gstr = f"{t_date.month}月{t_date.day}日"
+        solar_term_submenus.append(
+            {
+                "text": t_name,
+                "badge": f"{t_month}月{t_day}",
+                "subtext": f"{t_gstr} · {t_away}天后" if t_away > 0 else f"{t_gstr} · 今天",
+                "click": ["/usr/bin/open", wiki_url(t_name)],
+            }
+        )
+
+    gz_month = format_ganzhi_month(today)
+    gz_day = format_ganzhi_day(today)
     shichen = chinese_time(now)
     shichen_char = ZH_HOURS[now.hour]
     shichen_range, shichen_alias = SHICHEN_INFO[shichen_char]
@@ -121,7 +172,7 @@ def main():
         "menus": [
             {
                 "text": f"今天是：{lunar_year}年 {lunar_month}月{lunar_day}",
-                "subtext": f"{zodiac}年",
+                "subtext": f"{zodiac}年 · {gz_month}月 · {gz_day}日",
                 "click": ["/usr/bin/open", wiki_url(f"{lunar_month}月{lunar_day}")],
             },
             {
@@ -140,13 +191,13 @@ def main():
                 "text": festival_text,
                 "badge": f"{festival_month}月{festival_day}",
                 "subtext": festival_subtext,
-                "click": ["/usr/bin/open", wiki_url(festival)],
+                "submenus": festival_submenus,
             },
             {
                 "text": solar_term_text,
                 "badge": f"{solar_term_month}月{solar_term_day}",
                 "subtext": solar_term_subtext,
-                "click": ["/usr/bin/open", wiki_url(solar_term)],
+                "submenus": solar_term_submenus,
             },
         ],
     }
@@ -156,9 +207,36 @@ def main():
 
 def format_lunar_year(num: int) -> str:
     num = num - 1900 + 36
-    tian = "甲乙丙丁戊己庚辛壬癸"
-    di = "子丑寅卯辰巳午未申酉戌亥"
-    return f"{tian[num % 10]}{di[num % 12]}"
+    return f"{TIAN[num % 10]}{DI[num % 12]}"
+
+
+def format_ganzhi_day(dt: datetime) -> str:
+    """Return the 60-cycle GanZhi day (1900-01-01 = 甲戌, index 10)."""
+    days = (dt.date() - date(1900, 1, 1)).days
+    idx = (10 + days) % 60
+    return f"{TIAN[idx % 10]}{DI[idx % 12]}"
+
+
+def format_ganzhi_month(dt: datetime) -> str:
+    """Return the astronomical GanZhi month (Five Tigers rule, switching on the 12 节)."""
+    d = dt.date()
+    terms_cur = solar_terms.find_solar_term(d.year)
+    lichun = terms_cur["立春"].date()
+    gz_year = d.year if d >= lichun else d.year - 1
+    terms_year = terms_cur if gz_year == d.year else solar_terms.find_solar_term(gz_year)
+    terms_next = solar_terms.find_solar_term(gz_year + 1)
+
+    month_idx = 0
+    for i, name in enumerate(_JIE_SOLAR_TERMS):
+        term_date = (terms_next[name] if name == "小寒" else terms_year[name]).date()
+        if d >= term_date:
+            month_idx = i
+
+    year_stem = (gz_year - 1900 + 36) % 10
+    first_month_stem = ((year_stem % 5) * 2 + 2) % 10
+    stem = (first_month_stem + month_idx) % 10
+    branch = (2 + month_idx) % 12
+    return f"{TIAN[stem]}{DI[branch]}"
 
 
 def format_lunar_month(num: int, leap: bool = False) -> str:
@@ -293,6 +371,27 @@ def next_festival(lunar_date: ZhDate) -> tuple[ZhDate, str]:
         if not tomorrow.leap_month and tomorrow.lunar_month == 1 and tomorrow.lunar_day == 1:
             return lunar_date, "除夕"
         lunar_date = tomorrow
+
+
+def upcoming_festivals(lunar_date: ZhDate, count: int = 4) -> list[tuple[ZhDate, str]]:
+    results: list[tuple[ZhDate, str]] = []
+    cursor = lunar_date
+    for _ in range(count):
+        f_date, f_name = next_festival(cursor)
+        results.append((f_date, f_name))
+        cursor = f_date + 1
+    return results
+
+
+def upcoming_solar_terms(today: datetime, count: int = 4) -> list[tuple[datetime, str]]:
+    today_d = today.date()
+    candidates: list[tuple[datetime, str]] = []
+    for yr in (today.year, today.year + 1):
+        for name, dt in solar_terms.find_solar_term(yr).items():
+            if dt.date() >= today_d:
+                candidates.append((dt.replace(hour=0, minute=0, second=0, microsecond=0), name))
+    candidates.sort(key=lambda pair: pair[0])
+    return candidates[:count]
 
 
 if __name__ == "__main__":

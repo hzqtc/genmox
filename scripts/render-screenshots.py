@@ -223,7 +223,7 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                 "menus": [
                     {
                         "text": "今天是：丙午年 十月廿七",
-                        "subtext": "马年",
+                        "subtext": "马年 · 己亥月 · 甲寅日",
                         "click": "open",
                     },
                     {
@@ -242,13 +242,13 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                         "text": "下一个节日是：腊八节",
                         "subtext": "1月15日 · 40天后",
                         "badge": "腊月初八",
-                        "click": "open",
+                        "submenus": [{"text": "腊八节"}],
                     },
                     {
                         "text": "下一个节气是：大雪",
                         "subtext": "12月7日 · 1天后",
                         "badge": "十月廿八",
-                        "click": "open",
+                        "submenus": [{"text": "大雪"}],
                     },
                 ],
             },
