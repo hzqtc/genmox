@@ -386,7 +386,7 @@ def build_output(
         )
         overlap_text = compute_work_overlap(now_local, target_dt)
         time_is_url = f"https://time.is/{city.replace(' ', '_')}"
-        forecast_url = f"https://www.timeanddate.com/weather/?query={urllib.parse.quote(city)}"
+        forecast_url = f"https://www.google.com/search?q={urllib.parse.quote_plus(f'{city} weather')}"
 
         info_items: list[dict[str, Any]] = []
         if isinstance(weather, dict):
