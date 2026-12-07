@@ -87,13 +87,41 @@ def parse_zone_arg(arg: str) -> tuple[str, str, str]:
     return tz_name, city, code
 
 
-def availability_color(hour: int) -> str:
-    """Return swatch color for local time of day: green (work), amber (shoulder), gray (night)."""
-    if 9 <= hour < 18:
-        return "#66CC99"
-    if (7 <= hour < 9) or (18 <= hour < 22):
-        return "#F59E0B"
-    return "#636366"
+def time_of_day_color(
+    target_dt: datetime.datetime,
+    sunrise_iso: str = "",
+    sunset_iso: str = "",
+) -> str:
+    """Return a sky-inspired swatch color for dawn/morning, day, dusk/evening, or night."""
+    now_mins = target_dt.hour * 60 + target_dt.minute
+    sr_mins: int | None = None
+    ss_mins: int | None = None
+    if sunrise_iso and sunset_iso:
+        try:
+            sr = datetime.datetime.fromisoformat(sunrise_iso)
+            ss = datetime.datetime.fromisoformat(sunset_iso)
+            sr_mins = sr.hour * 60 + sr.minute
+            ss_mins = ss.hour * 60 + ss.minute
+        except ValueError:
+            sr_mins = ss_mins = None
+
+    if sr_mins is not None and ss_mins is not None:
+        if sr_mins - 30 <= now_mins < sr_mins + 120:
+            return "#FBBF24"  # Dawn / morning gold
+        if sr_mins + 120 <= now_mins < ss_mins - 60:
+            return "#38BDF8"  # Daytime sky blue
+        if ss_mins - 60 <= now_mins < ss_mins + 90:
+            return "#FB923C"  # Dusk / evening sunset
+        return "#4338CA"  # Night indigo
+
+    hour = target_dt.hour
+    if 6 <= hour < 10:
+        return "#FBBF24"  # Morning gold
+    if 10 <= hour < 17:
+        return "#38BDF8"  # Day sky blue
+    if 17 <= hour < 21:
+        return "#FB923C"  # Evening sunset
+    return "#4338CA"  # Night indigo
 
 
 def format_relative_badge(local_dt: datetime.datetime, target_dt: datetime.datetime) -> str:
@@ -345,12 +373,14 @@ def build_output(
             submenus.append({"text": "-"})
         submenus.append({"text": "Open on time.is", "click": ["/usr/bin/open", time_is_url]})
 
+        sunrise_iso = str(weather.get("sunrise") or "") if isinstance(weather, dict) else ""
+        sunset_iso = str(weather.get("sunset") or "") if isinstance(weather, dict) else ""
         menus.append(
             {
                 "text": f"{time_24}  {city} ({code})",
                 "subtext": " · ".join(sub_parts) if sub_parts else target_dt.strftime("%a, %b %-d"),
                 "badge": format_relative_badge(now_local, target_dt),
-                "imagecolor": availability_color(target_dt.hour),
+                "imagecolor": time_of_day_color(target_dt, sunrise_iso, sunset_iso),
                 "submenus": submenus,
             }
         )

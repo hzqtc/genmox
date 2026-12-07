@@ -61,7 +61,7 @@ GenMoX is a lightweight, scriptable menu bar monitor for macOS. Instead of runni
     </td>
     <td width="50%" valign="top">
       <strong><a href="monitors/world-clock/main.py">World Clock</a></strong><br/>
-      Compact menu bar clock with working-hours swatches, local-relative offsets, live Open-Meteo weather &amp; sunrise/sunset, DST alerts, and copy/overlap submenus.<br/><br/>
+      Compact menu bar clock with sky time-of-day swatches, local-relative offsets, live Open-Meteo weather, AQI &amp; sunrise/sunset, DST alerts, and copy/overlap submenus.<br/><br/>
       <img src="screenshots/world-clock.png" alt="World clock monitor"/>
     </td>
   </tr>
