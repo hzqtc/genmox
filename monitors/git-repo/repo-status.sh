@@ -49,43 +49,66 @@ format_duration() {
 repo_status() {
   local repo="$1"
   local name="${repo##*/}"
-  local local_branch=""
+  local head_sha=""
   local remote_branch=""
   local ahead=0
   local behind=0
+  local has_staged=0
+  local has_unstaged=0
+  local untracked=0
   local insertions=0
   local deletions=0
-  local total_commits="0"
-  local last_commit_unix="0"
-  local time_since_last_commit=""
-  local primary_lang=""
 
   cd "$repo" || exit 0
 
-  # --- Accumulate uncommitted (staged + unstaged) changes ---
-  local unstaged staged
-  unstaged=$(git diff --shortstat 2>/dev/null)
-  staged=$(git diff --shortstat --cached 2>/dev/null)
+  # --- Single git status call for HEAD, upstream, ahead/behind, dirty & untracked ---
+  local line
+  while IFS= read -r line; do
+    case "$line" in
+      "# branch.oid "*)
+        local oid="${line#\# branch.oid }"
+        [[ "$oid" != "(initial)" ]] && head_sha="$oid"
+        ;;
+      "# branch.upstream "*)
+        remote_branch="${line#\# branch.upstream }"
+        ;;
+      "# branch.ab "*)
+        local ab="${line#\# branch.ab }"
+        local a="${ab%% *}"
+        local b="${ab##* }"
+        ahead="${a#+}"
+        behind="${b#-}"
+        ;;
+      "? "*)
+        ((untracked++))
+        ;;
+      "1 "*|"2 "*|"u "*)
+        local xy="${line:2:2}"
+        [[ "${xy:0:1}" != "." ]] && has_staged=1
+        [[ "${xy:1:1}" != "." ]] && has_unstaged=1
+        ;;
+    esac
+  done < <(git status --porcelain=v2 --branch 2>/dev/null)
 
-  if [[ "$unstaged" =~ ([0-9]+)\ insertion ]]; then insertions=$((insertions + BASH_REMATCH[1])); fi
-  if [[ "$unstaged" =~ ([0-9]+)\ deletion ]]; then deletions=$((deletions + BASH_REMATCH[1])); fi
-  if [[ "$staged" =~ ([0-9]+)\ insertion ]]; then insertions=$((insertions + BASH_REMATCH[1])); fi
-  if [[ "$staged" =~ ([0-9]+)\ deletion ]]; then deletions=$((deletions + BASH_REMATCH[1])); fi
-
-  local untracked=0
-  while IFS= read -r _; do
-    ((untracked++))
-  done < <(git ls-files --others --exclude-standard 2>/dev/null)
+  # --- Only run diff --shortstat when tracked files actually changed ---
+  if ((has_unstaged)); then
+    local unstaged
+    unstaged=$(git diff --shortstat 2>/dev/null)
+    if [[ "$unstaged" =~ ([0-9]+)\ insertion ]]; then insertions=$((insertions + BASH_REMATCH[1])); fi
+    if [[ "$unstaged" =~ ([0-9]+)\ deletion ]]; then deletions=$((deletions + BASH_REMATCH[1])); fi
+  fi
+  if ((has_staged)); then
+    local staged
+    staged=$(git diff --shortstat --cached 2>/dev/null)
+    if [[ "$staged" =~ ([0-9]+)\ insertion ]]; then insertions=$((insertions + BASH_REMATCH[1])); fi
+    if [[ "$staged" =~ ([0-9]+)\ deletion ]]; then deletions=$((deletions + BASH_REMATCH[1])); fi
+  fi
 
   local repo_key="${repo//[^A-Za-z0-9_.-]/_}"
 
-  # --- Check upstream status (cache remote fetch for 5 minutes) ---
-  local fetch_stamp="$CACHE_DIR/${repo_key}.fetch"
-  local_branch=$(git symbolic-ref --short HEAD 2>/dev/null)
-  if [[ -n "$local_branch" ]]; then
-    remote_branch=$(git rev-parse --abbrev-ref "$local_branch@{u}" 2>/dev/null)
-  fi
+  # --- Periodic background remote fetch (every 5 minutes) ---
   if [[ -n "$remote_branch" ]]; then
+    local fetch_stamp="$CACHE_DIR/${repo_key}.fetch"
     local last_fetch=0
     if [[ -f "$fetch_stamp" ]]; then
       last_fetch=$(<"$fetch_stamp")
@@ -94,26 +117,44 @@ repo_status() {
       echo "$NOW" >"$fetch_stamp"
       git remote update -p &>/dev/null &
     fi
-    read -r ahead behind <<<"$(git rev-list --left-right --count "$local_branch...$remote_branch" 2>/dev/null)"
-    ahead=${ahead:-0}
-    behind=${behind:-0}
   fi
 
-  # --- Commit stats ---
-  local head_sha=""
-  if read -r head_sha last_commit_unix <<<"$(git log -1 --format='%H %ct' 2>/dev/null)" && [[ -n "$head_sha" ]]; then
-    total_commits=$(git rev-list --count HEAD 2>/dev/null || echo 0)
-    time_since_last_commit=$(format_duration "$((NOW - last_commit_unix))")
+  # --- Cached metadata (commit stats, primary language, remote URL) ---
+  local config_mtime=0
+  if [[ -f ".git/config" ]]; then
+    config_mtime=$(stat -f %m ".git/config" 2>/dev/null || echo 0)
   fi
 
-  # --- Code stats (cache primary language per HEAD commit + exclude config mtime) ---
-  local lang_cache="$CACHE_DIR/${repo_key}.lang"
-  local cache_key="${head_sha}:${EXCLUDE_MTIME}"
-  local cached_key=""
-  if [[ -n "$head_sha" && -f "$lang_cache" ]]; then
-    read -r cached_key primary_lang <"$lang_cache"
+  local meta_cache="$CACHE_DIR/${repo_key}.meta"
+  local c_sha="" c_ex_mtime="" c_cfg_mtime="" c_commits="" c_last_ts="" c_lang="" c_url=""
+  if [[ -f "$meta_cache" ]]; then
+    IFS=$'\t' read -r c_sha c_ex_mtime c_cfg_mtime c_commits c_last_ts c_lang c_url <"$meta_cache"
   fi
-  if [[ -z "$head_sha" || "$cached_key" != "$cache_key" ]]; then
+
+  local total_commits="0"
+  local last_commit_unix="0"
+  local primary_lang=""
+  local remote_url=""
+  local meta_dirty=0
+
+  if [[ -n "$head_sha" ]]; then
+    if [[ "$c_sha" == "$head_sha" && -n "$c_commits" && -n "$c_last_ts" ]]; then
+      total_commits="$c_commits"
+      last_commit_unix="$c_last_ts"
+    else
+      total_commits=$(git rev-list --count HEAD 2>/dev/null || echo 0)
+      last_commit_unix=$(git log -1 --format=%ct 2>/dev/null || echo 0)
+      meta_dirty=1
+    fi
+
+    if [[ "$c_sha" == "$head_sha" && "$c_ex_mtime" == "$EXCLUDE_MTIME" ]]; then
+      primary_lang="$c_lang"
+    else
+      meta_dirty=1
+    fi
+  fi
+
+  if [[ -z "$head_sha" || "$c_sha" != "$head_sha" || "$c_ex_mtime" != "$EXCLUDE_MTIME" ]]; then
     local exclude_args=()
     if [[ -f "$TOKEI_EXCLUDE_FILE" ]]; then
       while IFS= read -r pattern || [[ -n "$pattern" ]]; do
@@ -130,9 +171,26 @@ repo_status() {
         (if ($code_langs | length) > 0 then $code_langs else . end) |
         if length == 0 then "" else max_by(.value.code).key end
       ')
-    if [[ -n "$head_sha" ]]; then
-      printf '%s %s\n' "$cache_key" "$primary_lang" >"$lang_cache"
+  fi
+
+  if [[ "$config_mtime" != "0" && "$c_cfg_mtime" == "$config_mtime" ]]; then
+    remote_url="$c_url"
+  else
+    remote_url=$(git config --get remote.origin.url 2>/dev/null || echo "")
+    if [[ "$remote_url" == git@* ]]; then
+      remote_url="${remote_url#git@}"
+      remote_url="https://${remote_url/://}"
+      remote_url="${remote_url%.git}"
+    elif [[ "$remote_url" == http* ]]; then
+      remote_url="${remote_url%.git}"
     fi
+    meta_dirty=1
+  fi
+
+  if ((meta_dirty)) && [[ -n "$head_sha" ]]; then
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      "$head_sha" "$EXCLUDE_MTIME" "$config_mtime" \
+      "$total_commits" "$last_commit_unix" "$primary_lang" "$remote_url" >"$meta_cache"
   fi
 
   # --- Calculate output values ---
@@ -166,20 +224,13 @@ repo_status() {
   fi
 
   if [[ "$total_commits" != "0" ]]; then
+    local time_since_last_commit
+    time_since_last_commit=$(format_duration "$((NOW - last_commit_unix))")
     subtext="$total_commits commits; last commit $time_since_last_commit"
   else
     subtext="No commits yet"
   fi
 
-  local remote_url
-  remote_url=$(git config --get remote.origin.url 2>/dev/null || echo "")
-  if [[ "$remote_url" == git@* ]]; then
-    remote_url="${remote_url#git@}"
-    remote_url="https://${remote_url/:/\/}"
-    remote_url="${remote_url%.git}"
-  elif [[ "$remote_url" == http* ]]; then
-    remote_url="${remote_url%.git}"
-  fi
   if [[ -n "$remote_url" ]]; then
     click="/usr/bin/open $remote_url"
   fi
