@@ -11,6 +11,7 @@ from colors import (
     format_hsl,
     format_rgb,
 )
+from dates import extract_datetimes, format_datetime_choices
 from extractors import (
     classify_clipboard,
     extract_paths,
@@ -92,14 +93,52 @@ class TestClipboardMonitor(unittest.TestCase):
             self.assertEqual(normalize_path(f"{sample_file}:47-53"), os.path.normpath(sample_file))
             self.assertEqual(extract_paths(f"open {sample_file}#L10-L20"), [os.path.normpath(sample_file)])
 
+    def test_datetime_extraction_and_formats(self):
+        # ISO datetime does not also emit standalone date or time
+        iso = extract_datetimes("2026-12-06T21:24:03-08:00")
+        self.assertEqual(len(iso), 1)
+        self.assertEqual(iso[0]["kind"], "datetime")
+        _, choices = format_datetime_choices(iso[0])
+        labels = [c[0] for c in choices]
+        self.assertEqual(labels, ["Copy ISO 8601", "Copy UTC", "Copy Readable", "Copy Date", "Copy Unix"])
+
+        # Date only
+        d = extract_datetimes("Dec 6, 2026")
+        self.assertEqual(len(d), 1)
+        self.assertEqual(d[0]["kind"], "date")
+        self.assertEqual(d[0]["value"], "2026-12-06")
+        _, d_choices = format_datetime_choices(d[0])
+        self.assertEqual(dict(d_choices)["Copy US"], "12/06/2026")
+
+        # Time only
+        t = extract_datetimes("9:24 PM")
+        self.assertEqual(len(t), 1)
+        self.assertEqual(t[0]["kind"], "time")
+        self.assertEqual(t[0]["value"], "21:24")
+        _, t_choices = format_datetime_choices(t[0])
+        self.assertEqual(dict(t_choices)["Copy 24-hour"], "21:24")
+        self.assertEqual(dict(t_choices)["Copy 12-hour"], "9:24 PM")
+
+        # Standalone Unix timestamp works; invalid times/dates rejected
+        u = extract_datetimes("1796621043")
+        self.assertEqual(len(u), 1)
+        self.assertEqual(u[0]["kind"], "datetime")
+        self.assertEqual(extract_datetimes("25:99"), [])
+        self.assertEqual(extract_datetimes("2026-02-31"), [])
+
     def test_classify_clipboard(self):
-        c_url = classify_clipboard("https://example.com/page?utm_medium=social")
-        self.assertEqual(c_url["urls"], ["https://example.com/page"])
+        c_url = classify_clipboard("https://example.com/2026-12-06/page?utm_medium=social")
+        self.assertEqual(c_url["urls"], ["https://example.com/2026-12-06/page"])
+        self.assertEqual(c_url["datetimes"], [])
         self.assertIsNone(c_url["text"])
 
         c_color = classify_clipboard("#ff9e6d")
         self.assertEqual(c_color["colors"], {"#ff9e6d": "#ff9e6d"})
         self.assertIsNone(c_color["text"])
+
+        c_dt = classify_clipboard("2026-12-06")
+        self.assertEqual(len(c_dt["datetimes"]), 1)
+        self.assertIsNone(c_dt["text"])
 
         c_text = classify_clipboard("hello world this is a regular note")
         self.assertEqual(c_text["text"], "hello world this is a regular note")
@@ -128,6 +167,7 @@ class TestClipboardMonitor(unittest.TestCase):
         with tempfile.NamedTemporaryFile() as tmpfile:
             hist = {
                 "colors": {"#ff9e6d": "#ff9e6d"},
+                "datetimes": [{"raw": "2026-12-06", "kind": "date", "value": "2026-12-06"}],
                 "urls": ["https://example.com/docs"],
                 "paths": [tmpfile.name],
                 "texts": [long_text],
@@ -137,23 +177,23 @@ class TestClipboardMonitor(unittest.TestCase):
             self.assertEqual(out["imagesymbol"], "doc.on.clipboard")
 
             headers = [m["text"] for m in out["menus"] if m.get("sectionheader")]
-            self.assertEqual(headers, ["Colors", "URLs", "Paths", "Text"])
+            self.assertEqual(headers, ["Colors", "Date & Time", "URLs", "Paths", "Text"])
             self.assertEqual(out["menus"][-1]["text"], "Clear all")
 
             # Every data item has a Delete submenu entry
             data_items = [m for m in out["menus"] if "submenus" in m]
-            self.assertEqual(len(data_items), 4)
+            self.assertEqual(len(data_items), 5)
             for item in data_items:
                 self.assertEqual(item["submenus"][-1]["text"], "Delete")
                 self.assertEqual(item["submenus"][-1]["click"][2], "--delete")
 
             # File path uses `open -R` to reveal and select in Finder
-            path_item = data_items[2]
+            path_item = data_items[3]
             self.assertEqual(path_item["submenus"][0]["text"], "Reveal in Finder")
             self.assertEqual(path_item["submenus"][0]["click"], ["/usr/bin/open", "-R", tmpfile.name])
 
             # Text item has truncated preview
-            text_item = data_items[3]
+            text_item = data_items[4]
             self.assertTrue(text_item["text"].endswith("…"))
             self.assertNotIn("tooltip", text_item)
 

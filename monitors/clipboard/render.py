@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from colors import format_hsl, format_rgb
+from dates import format_datetime_choices
 
 MAX_PREVIEW_LEN = 44
 MAX_SUBTEXT_LEN = 44
@@ -58,6 +59,7 @@ def _url_display(url: str) -> tuple[str, str]:
 
 def build_menu(history: dict[str, Any], script_path: str) -> str:
     colors: dict[str, str] = history.get("colors") or {}
+    datetimes: list[dict[str, str]] = history.get("datetimes") or []
     urls: list[str] = history.get("urls") or []
     paths: list[str] = history.get("paths") or []
     texts: list[str] = history.get("texts") or []
@@ -91,6 +93,26 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                         {"text": "-"},
                         _delete_submenu_item(script_path, "colors", color_str),
                     ],
+                }
+            )
+        sections.append(items)
+
+    if datetimes:
+        items = [{"text": "Date & Time", "sectionheader": True}]
+        for dt_item in datetimes:
+            raw = dt_item.get("raw", "")
+            subtext, choices = format_datetime_choices(dt_item)
+            submenus: list[dict[str, Any]] = [
+                {"text": label, "subtext": _truncate(val, MAX_SUBTEXT_LEN), "copy": val}
+                for label, val in choices
+            ]
+            submenus.append({"text": "-"})
+            submenus.append(_delete_submenu_item(script_path, "datetimes", raw))
+            items.append(
+                {
+                    "text": _truncate(raw, MAX_PREVIEW_LEN),
+                    "subtext": _truncate(subtext, MAX_SUBTEXT_LEN),
+                    "submenus": submenus,
                 }
             )
         sections.append(items)
@@ -157,7 +179,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
             menus.append({"text": "-"})
         menus.extend(section)
 
-    total = len(colors) + len(urls) + len(paths) + len(texts)
+    total = len(colors) + len(datetimes) + len(urls) + len(paths) + len(texts)
     if total == 0:
         menus = [{"text": "Clipboard history is empty"}]
     else:

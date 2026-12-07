@@ -7,6 +7,7 @@ import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from colors import extract_colors
+from dates import extract_datetimes
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
 _TRAILING_PUNCT = ".,;:!?)]}>'\""
@@ -131,24 +132,32 @@ def extract_paths(text: str) -> list[str]:
 
 
 def classify_clipboard(text: str) -> dict[str, object]:
-    """Classify clipboard text into colors, urls, paths, and/or general text."""
+    """Classify clipboard text into colors, datetimes, urls, paths, and/or general text."""
     stripped = text.strip()
     if not stripped:
-        return {"colors": {}, "urls": [], "paths": [], "text": None}
+        return {"colors": {}, "datetimes": [], "urls": [], "paths": [], "text": None}
 
     colors = extract_colors(stripped)
     urls = extract_urls(stripped)
     paths = extract_paths(stripped)
+    # Scrub URLs before scanning for dates/times so URL segments don't falsely match.
+    datetimes = extract_datetimes(_URL_RE.sub(" ", stripped))
 
-    # Only add to the general `text` section if the clipboard isn't solely a
-    # single color token, a single URL, or a single local path.
+    # Do not add to the general `text` section when the entire clipboard is a
+    # single color, date/time, URL, or local path.
     is_only_path = len(paths) == 1 and normalize_path(stripped) == paths[0]
     is_only_url = len(urls) == 1 and normalize_url(stripped) == urls[0]
     is_only_color = len(colors) == 1 and next(iter(colors.keys())).strip() == stripped
+    is_only_datetime = len(datetimes) == 1 and datetimes[0]["raw"].strip() == stripped
 
-    other_text = None if (is_only_path or is_only_url or is_only_color) else stripped
+    other_text = (
+        None
+        if (is_only_path or is_only_url or is_only_color or is_only_datetime)
+        else stripped
+    )
     return {
         "colors": colors,
+        "datetimes": datetimes,
         "urls": urls,
         "paths": paths,
         "text": other_text,

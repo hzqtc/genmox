@@ -19,6 +19,7 @@ def _history_path() -> str:
 def empty_history() -> dict[str, Any]:
     return {
         "colors": {},
+        "datetimes": [],
         "urls": [],
         "paths": [],
         "texts": [],
@@ -56,11 +57,18 @@ def load_history(path: str | None = None) -> dict[str, Any]:
             return migrated
 
         raw_paths = data.get("paths") if "paths" in data else data.get("directories")
+        raw_dts = data.get("datetimes") or []
+        datetimes = [
+            {"raw": str(d["raw"]), "kind": str(d["kind"]), "value": str(d["value"])}
+            for d in raw_dts[:MAX_PER_SECTION]
+            if isinstance(d, dict) and d.get("raw") and d.get("kind") and d.get("value")
+        ]
         return {
             "colors": {
                 str(k): str(v)
                 for k, v in list((data.get("colors") or {}).items())[:MAX_PER_SECTION]
             },
+            "datetimes": datetimes,
             "urls": [str(u) for u in (data.get("urls") or [])[:MAX_PER_SECTION]],
             "paths": [str(p) for p in (raw_paths or [])[:MAX_PER_SECTION]],
             "texts": [str(t) for t in (data.get("texts") or [])[:MAX_PER_SECTION]],
@@ -89,6 +97,23 @@ def _prepend_unique(items: list[str], new_items: list[str], limit: int) -> list[
     return result
 
 
+def _prepend_unique_dicts(
+    items: list[dict[str, str]],
+    new_items: list[dict[str, str]],
+    limit: int,
+) -> list[dict[str, str]]:
+    result: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in new_items + items:
+        key = item.get("raw", "")
+        if key and key not in seen:
+            seen.add(key)
+            result.append(item)
+        if len(result) >= limit:
+            break
+    return result
+
+
 def merge_classified(
     history: dict[str, Any],
     classified: dict[str, Any],
@@ -107,6 +132,12 @@ def merge_classified(
         if len(new_colors) >= MAX_PER_SECTION:
             break
         new_colors.setdefault(k, v)
+
+    new_datetimes = _prepend_unique_dicts(
+        list(history.get("datetimes") or []),
+        list(classified.get("datetimes") or []),
+        MAX_PER_SECTION,
+    )
 
     new_urls = _prepend_unique(
         list(history.get("urls") or []),
@@ -129,6 +160,7 @@ def merge_classified(
 
     updated = {
         "colors": new_colors,
+        "datetimes": new_datetimes,
         "urls": new_urls,
         "paths": new_paths,
         "texts": new_texts,
@@ -142,9 +174,10 @@ def delete_item(
     section: str,
     key: str,
 ) -> dict[str, Any]:
-    """Remove a single entry from `section` (`colors`, `urls`, `paths`, or `texts`)."""
+    """Remove a single entry from `section` (`colors`, `datetimes`, `urls`, `paths`, or `texts`)."""
     updated = {
         "colors": dict(history.get("colors") or {}),
+        "datetimes": list(history.get("datetimes") or []),
         "urls": list(history.get("urls") or []),
         "paths": list(history.get("paths") or []),
         "texts": list(history.get("texts") or []),
@@ -152,6 +185,8 @@ def delete_item(
     }
     if section == "colors":
         updated["colors"].pop(key, None)
+    elif section == "datetimes":
+        updated["datetimes"] = [d for d in updated["datetimes"] if d.get("raw") != key]
     elif section in ("urls", "paths", "texts"):
         updated[section] = [item for item in updated[section] if item != key]
     return updated
