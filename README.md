@@ -61,7 +61,7 @@ GenMoX is a lightweight, scriptable menu bar monitor for macOS. Instead of runni
     </td>
     <td width="50%" valign="top">
       <strong><a href="monitors/world-clock/main.py">World Clock</a></strong><br/>
-      Compact menu bar clock with sky time-of-day swatches, local-relative offsets, live Open-Meteo weather, AQI &amp; sunrise/sunset, DST alerts, and copy/overlap submenus.<br/><br/>
+      Compact menu bar clock with morning/day/evening/night SF Symbol icons, local-relative offsets, live Open-Meteo weather, AQI &amp; sunrise/sunset, DST alerts, and copy/overlap submenus.<br/><br/>
       <img src="screenshots/world-clock.png" alt="World clock monitor"/>
     </td>
   </tr>
@@ -167,6 +167,7 @@ Any executable script (Bash, Python, Go, etc.) can be a GenMoX monitor as long a
 ### Menu item fields
 - `text`: Plain string, `"-"` for a separator, or an array of `{ "text": "...", "color": "#RRGGBB" }` spans.
 - `textcolor`, `subtext`, `badge`, `tooltip`, `checked`, `sectionheader`: Native macOS `NSMenuItem` styling.
+- `imagesymbol`: macOS SF Symbol name rendered on the menu item (optionally tinted when paired with `imagecolor`).
 - `image`: Path to a local image rendered as a 16×16 rounded thumbnail.
 - `imagecolor`: Hex color (`#RRGGBB` / `#RRGGBBAA`) rendered as a 16×16 rounded swatch with an adaptive border.
 - `imagepreview`: Path to a local image rendered as a large (up to 240×160 pt) rounded preview view inside a submenu.

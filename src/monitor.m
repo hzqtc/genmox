@@ -272,6 +272,7 @@
         [menuItemTitleObj isKindOfClass:[NSArray class]] ? menuItemTitleObj
                                                          : nil;
     NSString *menuItemTitleColor = [menuObj objectForKey:@"textcolor"];
+    NSString *menuItemImageSymbol = [menuObj objectForKey:@"imagesymbol"];
     NSString *menuItemImagePath = [menuObj objectForKey:@"image"];
     NSString *menuItemImagePreview = [menuObj objectForKey:@"imagepreview"];
     NSString *menuItemImageColor = [menuObj objectForKey:@"imagecolor"];
@@ -330,8 +331,25 @@
       }
 
       NSImage *itemImage = nil;
-      if ([menuItemImagePath isKindOfClass:[NSString class]] &&
-          menuItemImagePath.length > 0) {
+      if ([menuItemImageSymbol isKindOfClass:[NSString class]] &&
+          menuItemImageSymbol.length > 0) {
+        NSImage *sym = [NSImage imageWithSystemSymbolName:menuItemImageSymbol
+                                 accessibilityDescription:@""];
+        if (sym != nil) {
+          NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration
+              configurationWithPointSize:14.0
+                                  weight:NSFontWeightMedium];
+          if ([menuItemImageColor isKindOfClass:[NSString class]] &&
+              menuItemImageColor.length > 0) {
+            NSImageSymbolConfiguration *colorCfg = [NSImageSymbolConfiguration
+                configurationWithHierarchicalColor:
+                    [self colorFromHexString:menuItemImageColor]];
+            cfg = [cfg configurationByApplyingConfiguration:colorCfg];
+          }
+          itemImage = [sym imageWithSymbolConfiguration:cfg];
+        }
+      } else if ([menuItemImagePath isKindOfClass:[NSString class]] &&
+                 menuItemImagePath.length > 0) {
         itemImage = [self roundedImageFromFile:menuItemImagePath
                                           size:NSMakeSize(16, 16)
                                   cornerRadius:4.0];

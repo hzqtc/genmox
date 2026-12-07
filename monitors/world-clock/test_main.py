@@ -8,7 +8,7 @@ from main import (
     format_relative_badge,
     format_sun_summary,
     parse_zone_arg,
-    time_of_day_color,
+    time_of_day_icon,
     upcoming_dst_notice,
     weather_emoji,
 )
@@ -22,16 +22,16 @@ class TestWorldClockMonitor(unittest.TestCase):
         self.assertEqual(parse_zone_arg("BLR:Bangalore=Asia/Kolkata"), ("Asia/Kolkata", "Bangalore", "BLR"))
         self.assertEqual(parse_zone_arg("Asia/Bangkok"), ("Asia/Bangkok", "Bangkok", "BAN"))
 
-    def test_time_of_day_color(self):
+    def test_time_of_day_icon(self):
         tz = ZoneInfo("Asia/Shanghai")
         sr, ss = "2026-12-07T06:41", "2026-12-07T16:52"
-        self.assertEqual(time_of_day_color(datetime.datetime(2026, 12, 7, 7, 30, tzinfo=tz), sr, ss), "#FBBF24")
-        self.assertEqual(time_of_day_color(datetime.datetime(2026, 12, 7, 13, 0, tzinfo=tz), sr, ss), "#38BDF8")
-        self.assertEqual(time_of_day_color(datetime.datetime(2026, 12, 7, 17, 15, tzinfo=tz), sr, ss), "#FB923C")
-        self.assertEqual(time_of_day_color(datetime.datetime(2026, 12, 7, 23, 0, tzinfo=tz), sr, ss), "#4338CA")
+        self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 7, 30, tzinfo=tz), sr, ss), ("sunrise.fill", "#FBBF24"))
+        self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 13, 0, tzinfo=tz), sr, ss), ("sun.max.fill", "#FACC15"))
+        self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 17, 15, tzinfo=tz), sr, ss), ("sunset.fill", "#FB923C"))
+        self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 23, 0, tzinfo=tz), sr, ss), ("moon.stars.fill", "#818CF8"))
         # Fallback without sunrise/sunset
-        self.assertEqual(time_of_day_color(datetime.datetime(2026, 12, 7, 12, 0, tzinfo=tz)), "#38BDF8")
-        self.assertEqual(time_of_day_color(datetime.datetime(2026, 12, 7, 2, 0, tzinfo=tz)), "#4338CA")
+        self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 12, 0, tzinfo=tz))[0], "sun.max.fill")
+        self.assertEqual(time_of_day_icon(datetime.datetime(2026, 12, 7, 2, 0, tzinfo=tz))[0], "moon.stars.fill")
 
     def test_format_relative_badge(self):
         la = datetime.datetime(2026, 12, 6, 22, 30, tzinfo=ZoneInfo("America/Los_Angeles"))
@@ -96,7 +96,8 @@ class TestWorldClockMonitor(unittest.TestCase):
         self.assertEqual(len(out["menus"]), 2)
         pvg = out["menus"][0]
         self.assertEqual(pvg["text"], "14:30  Shanghai (PVG)")
-        self.assertEqual(pvg["imagecolor"], "#38BDF8")
+        self.assertEqual(pvg["imagesymbol"], "sun.max.fill")
+        self.assertEqual(pvg["imagecolor"], "#FACC15")
         self.assertEqual(pvg["badge"], "+16h · Tomorrow")
         self.assertIn("⛅ 14°C · AQI 42", pvg["subtext"])
         self.assertIn("↑6:41AM ↓4:52PM (10h11m)", pvg["subtext"])

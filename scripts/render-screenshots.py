@@ -544,20 +544,23 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                         "text": "14:30  Shanghai (PVG)",
                         "subtext": "⛅ 18°C · AQI 42 · ↑6:41AM ↓4:52PM (10h11m)",
                         "badge": "+16h · Tomorrow",
-                        "imagecolor": "#38BDF8",
+                        "imagesymbol": "sun.max.fill",
+                        "imagecolor": "#FACC15",
                         "submenus": [{"text": "Copy time"}],
                     },
                     {
                         "text": "01:30  New York (NYC)",
                         "subtext": "🌙 8°C · AQI 24 · ↑7:07AM ↓4:28PM (9h21m)",
                         "badge": "+3h · Tomorrow",
-                        "imagecolor": "#4338CA",
+                        "imagesymbol": "moon.stars.fill",
+                        "imagecolor": "#818CF8",
                         "submenus": [{"text": "Copy time"}],
                     },
                     {
                         "text": "07:30  Zurich (ZRH)",
                         "subtext": "🌧️ 2°C · AQI 18 · ↑8:02AM ↓4:36PM (8h34m)",
                         "badge": "+9h · Tomorrow",
+                        "imagesymbol": "sunrise.fill",
                         "imagecolor": "#FBBF24",
                         "submenus": [{"text": "Copy time"}],
                     },
@@ -565,6 +568,7 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                         "text": "16:30  Tokyo (TYO)",
                         "subtext": "🌤️ 15°C · AQI 31 · ↑6:37AM ↓4:28PM (9h51m)",
                         "badge": "+17h · Tomorrow",
+                        "imagesymbol": "sunset.fill",
                         "imagecolor": "#FB923C",
                         "submenus": [{"text": "Copy time"}],
                     },
@@ -594,6 +598,7 @@ def _render_title_html(text_field: Any, textcolor: str | None = None) -> str:
 
 def _render_menu_items(
     items: list[dict[str, Any]],
+    symbols: dict[str, dict[str, Any]],
     active_index: int | None = None,
     include_footer: bool = True,
 ) -> str:
@@ -637,7 +642,15 @@ def _render_menu_items(
             mark = "✓" if it.get("checked") else ""
             left_html += f'<span class="check">{mark}</span>'
 
-        if it.get("image_uri"):
+        if it.get("imagesymbol") and it["imagesymbol"] in symbols:
+            sym_info = symbols[it["imagesymbol"]]
+            tint = html.escape(str(it.get("imagecolor") or "#ffffff"))
+            left_html += (
+                f'<span class="menu-sym" style="width:16px;height:16px;background:{tint};'
+                f'-webkit-mask:url(data:image/png;base64,{sym_info["b64"]}) center/contain no-repeat;'
+                f'mask:url(data:image/png;base64,{sym_info["b64"]}) center/contain no-repeat;"></span>'
+            )
+        elif it.get("image_uri"):
             left_html += f'<img class="icon-img" src="{it["image_uri"]}"/>'
         elif it.get("image"):
             uri = _img_data_uri(str(it["image"]))
@@ -691,6 +704,7 @@ def build_html(
 
     main_menu_html = _render_menu_items(
         payload.get("menus") or [],
+        symbols,
         active_index=open_sub_idx,
         include_footer=True,
     )
@@ -699,7 +713,7 @@ def build_html(
     if open_sub_idx is not None:
         sub_items = (payload.get("menus") or [])[open_sub_idx].get("submenus") or []
         if sub_items:
-            submenu_inner = _render_menu_items(sub_items, include_footer=False)
+            submenu_inner = _render_menu_items(sub_items, symbols, include_footer=False)
             submenu_html = f'<div class="menu submenu">{submenu_inner}</div>'
 
     return f"""<!doctype html>
@@ -804,6 +818,10 @@ def build_html(
     font-size: 12px;
     font-weight: 600;
     color: rgba(255,255,255,0.92);
+    flex-shrink: 0;
+  }}
+  .menu-sym {{
+    display: inline-block;
     flex-shrink: 0;
   }}
   .swatch {{
@@ -957,9 +975,15 @@ def render_all(only: list[str] | None = None) -> None:
     mocks = build_mock_monitors()
     if only:
         mocks = {k: v for k, v in mocks.items() if k in only}
-    symbols = export_sf_symbols(
-        [spec["payload"].get("imagesymbol", "") for spec in mocks.values()]
-    )
+    all_syms: list[str] = []
+    for spec in mocks.values():
+        p = spec["payload"]
+        if p.get("imagesymbol"):
+            all_syms.append(p["imagesymbol"])
+        for m in p.get("menus") or []:
+            if m.get("imagesymbol"):
+                all_syms.append(m["imagesymbol"])
+    symbols = export_sf_symbols(all_syms)
 
     with tempfile.TemporaryDirectory(prefix="genmox-shots-") as tmpdir:
         tmp = Path(tmpdir)

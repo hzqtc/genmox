@@ -94,12 +94,12 @@ def parse_zone_arg(arg: str) -> tuple[str, str, str]:
     return tz_name, city, code
 
 
-def time_of_day_color(
+def time_of_day_icon(
     target_dt: datetime.datetime,
     sunrise_iso: str = "",
     sunset_iso: str = "",
-) -> str:
-    """Return a sky-inspired swatch color for dawn/morning, day, dusk/evening, or night."""
+) -> tuple[str, str]:
+    """Return `(sf_symbol, hex_tint)` for morning, day, evening, or night."""
     now_mins = target_dt.hour * 60 + target_dt.minute
     sr_mins: int | None = None
     ss_mins: int | None = None
@@ -114,21 +114,21 @@ def time_of_day_color(
 
     if sr_mins is not None and ss_mins is not None:
         if sr_mins - 30 <= now_mins < sr_mins + 120:
-            return "#FBBF24"  # Dawn / morning gold
+            return "sunrise.fill", "#FBBF24"  # Morning
         if sr_mins + 120 <= now_mins < ss_mins - 60:
-            return "#38BDF8"  # Daytime sky blue
+            return "sun.max.fill", "#FACC15"  # Day
         if ss_mins - 60 <= now_mins < ss_mins + 90:
-            return "#FB923C"  # Dusk / evening sunset
-        return "#4338CA"  # Night indigo
+            return "sunset.fill", "#FB923C"  # Evening
+        return "moon.stars.fill", "#818CF8"  # Night
 
     hour = target_dt.hour
     if 6 <= hour < 10:
-        return "#FBBF24"  # Morning gold
+        return "sunrise.fill", "#FBBF24"
     if 10 <= hour < 17:
-        return "#38BDF8"  # Day sky blue
+        return "sun.max.fill", "#FACC15"
     if 17 <= hour < 21:
-        return "#FB923C"  # Evening sunset
-    return "#4338CA"  # Night indigo
+        return "sunset.fill", "#FB923C"
+    return "moon.stars.fill", "#818CF8"
 
 
 def format_relative_badge(local_dt: datetime.datetime, target_dt: datetime.datetime) -> str:
@@ -387,12 +387,14 @@ def build_output(
 
         sunrise_iso = str(weather.get("sunrise") or "") if isinstance(weather, dict) else ""
         sunset_iso = str(weather.get("sunset") or "") if isinstance(weather, dict) else ""
+        tod_symbol, tod_color = time_of_day_icon(target_dt, sunrise_iso, sunset_iso)
         menus.append(
             {
                 "text": f"{time_24}  {city} ({code})",
                 "subtext": " · ".join(sub_parts) if sub_parts else target_dt.strftime("%a, %b %-d"),
                 "badge": format_relative_badge(now_local, target_dt),
-                "imagecolor": time_of_day_color(target_dt, sunrise_iso, sunset_iso),
+                "imagesymbol": tod_symbol,
+                "imagecolor": tod_color,
                 "submenus": submenus,
             }
         )
