@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -11,6 +12,8 @@ from urllib.parse import urlsplit
 
 from colors import format_hsl, format_rgb
 from dates import format_datetime_choices
+from images import format_image_size
+from tracking import tracking_url
 
 MAX_PREVIEW_LEN = 44
 MAX_SUBTEXT_LEN = 44
@@ -57,17 +60,65 @@ def _url_display(url: str) -> tuple[str, str]:
     return title, _truncate(url, MAX_SUBTEXT_LEN)
 
 
+def _format_image_time(created_iso: str) -> str:
+    if not created_iso:
+        return ""
+    try:
+        dt = datetime.datetime.fromisoformat(created_iso)
+        return dt.strftime("%-I:%M %p")
+    except ValueError:
+        return ""
+
+
 def build_menu(history: dict[str, Any], script_path: str) -> str:
+    images: list[dict[str, Any]] = [
+        img for img in (history.get("images") or []) if os.path.exists(str(img.get("path") or ""))
+    ]
     colors: dict[str, str] = history.get("colors") or {}
     datetimes: list[dict[str, str]] = history.get("datetimes") or []
+    contacts: list[dict[str, str]] = history.get("contacts") or []
+    tracking: list[dict[str, str]] = history.get("tracking") or []
     urls: list[str] = history.get("urls") or []
     paths: list[str] = history.get("paths") or []
     texts: list[str] = history.get("texts") or []
 
     sections: list[list[dict[str, Any]]] = []
 
+    if images:
+        items: list[dict[str, Any]] = [{"text": "Images", "sectionheader": True}]
+        for img in images:
+            img_id = str(img["id"])
+            img_path = str(img["path"])
+            w, h = int(img.get("width") or 0), int(img.get("height") or 0)
+            title = f"{w} × {h}" if (w and h) else "Image"
+            size_str = format_image_size(int(img.get("size") or 0))
+            time_str = _format_image_time(str(img.get("created") or ""))
+            subtext = f"{size_str} · {time_str}" if time_str else size_str
+            items.append(
+                {
+                    "text": title,
+                    "subtext": subtext,
+                    "image": img_path,
+                    "submenus": [
+                        {
+                            "text": "Copy image",
+                            "click": [sys.executable, script_path, "--copy-image", img_path],
+                        },
+                        {"text": "Open in Preview", "click": ["/usr/bin/open", img_path]},
+                        {"text": "Reveal in Finder", "click": ["/usr/bin/open", "-R", img_path]},
+                        {
+                            "text": "Save to Desktop",
+                            "click": [sys.executable, script_path, "--save-image", img_path],
+                        },
+                        {"text": "-"},
+                        _delete_submenu_item(script_path, "images", img_id),
+                    ],
+                }
+            )
+        sections.append(items)
+
     if colors:
-        items: list[dict[str, Any]] = [{"text": "Colors", "sectionheader": True}]
+        items = [{"text": "Colors", "sectionheader": True}]
         for color_str, hex_str in colors.items():
             hex_code = hex_str.removeprefix("#")[:6]
             rgb_str = format_rgb(hex_str)
@@ -113,6 +164,68 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                     "text": _truncate(raw, MAX_PREVIEW_LEN),
                     "subtext": _truncate(subtext, MAX_SUBTEXT_LEN),
                     "submenus": submenus,
+                }
+            )
+        sections.append(items)
+
+    if contacts:
+        items = [{"text": "Contacts", "sectionheader": True}]
+        for contact in contacts:
+            kind = contact.get("kind", "")
+            value = contact.get("value", "")
+            display = contact.get("display") or value
+            if kind == "email":
+                submenus = [
+                    {"text": "Compose in Mail", "click": ["/usr/bin/open", f"mailto:{value}"]},
+                    {"text": "Copy email", "subtext": _truncate(value, MAX_SUBTEXT_LEN), "copy": value},
+                    {"text": "-"},
+                    _delete_submenu_item(script_path, "contacts", value),
+                ]
+                items.append(
+                    {
+                        "text": _truncate(display, MAX_PREVIEW_LEN),
+                        "subtext": "Email",
+                        "submenus": submenus,
+                    }
+                )
+            elif kind == "phone":
+                digits = contact.get("digits", "")
+                submenus = [
+                    {"text": "Call", "click": ["/usr/bin/open", f"tel:{value}"]},
+                    {"text": "FaceTime", "click": ["/usr/bin/open", f"facetime:{value}"]},
+                    {"text": "-"},
+                    {"text": "Copy formatted", "subtext": display, "copy": display},
+                    {"text": "Copy E.164", "subtext": value, "copy": value},
+                ]
+                if digits and digits != value.lstrip("+"):
+                    submenus.append({"text": "Copy digits", "subtext": digits, "copy": digits})
+                submenus.append({"text": "-"})
+                submenus.append(_delete_submenu_item(script_path, "contacts", value))
+                items.append(
+                    {
+                        "text": _truncate(display, MAX_PREVIEW_LEN),
+                        "subtext": value if value != display else "Phone",
+                        "submenus": submenus,
+                    }
+                )
+        sections.append(items)
+
+    if tracking:
+        items = [{"text": "Tracking", "sectionheader": True}]
+        for item in tracking:
+            number = item.get("number", "")
+            carrier = item.get("carrier", "")
+            url = tracking_url(carrier, number)
+            items.append(
+                {
+                    "text": _truncate(number, MAX_PREVIEW_LEN),
+                    "subtext": carrier,
+                    "submenus": [
+                        {"text": f"Open {carrier} tracking", "click": ["/usr/bin/open", url]},
+                        {"text": "Copy tracking number", "subtext": number, "copy": number},
+                        {"text": "-"},
+                        _delete_submenu_item(script_path, "tracking", number),
+                    ],
                 }
             )
         sections.append(items)
@@ -190,7 +303,16 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
             menus.append({"text": "-"})
         menus.extend(section)
 
-    total = len(colors) + len(datetimes) + len(urls) + len(paths) + len(texts)
+    total = (
+        len(images)
+        + len(colors)
+        + len(datetimes)
+        + len(contacts)
+        + len(tracking)
+        + len(urls)
+        + len(paths)
+        + len(texts)
+    )
     if total == 0:
         menus = [{"text": "Clipboard history is empty"}]
     else:

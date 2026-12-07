@@ -7,7 +7,9 @@ import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from colors import extract_colors
+from contacts import extract_contacts, normalize_email, normalize_phone
 from dates import extract_datetimes
+from tracking import extract_tracking_numbers, match_standalone_tracking
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
 _TRAILING_PUNCT = ".,;:!?)]}>'\""
@@ -132,32 +134,61 @@ def extract_paths(text: str) -> list[str]:
 
 
 def classify_clipboard(text: str) -> dict[str, object]:
-    """Classify clipboard text into colors, datetimes, urls, paths, and/or general text."""
+    """Classify clipboard text into colors, datetimes, contacts, tracking, urls, paths, and/or text."""
     stripped = text.strip()
     if not stripped:
-        return {"colors": {}, "datetimes": [], "urls": [], "paths": [], "text": None}
+        return {
+            "colors": {},
+            "datetimes": [],
+            "contacts": [],
+            "tracking": [],
+            "urls": [],
+            "paths": [],
+            "text": None,
+        }
 
     colors = extract_colors(stripped)
     urls = extract_urls(stripped)
     paths = extract_paths(stripped)
-    # Scrub URLs before scanning for dates/times so URL segments don't falsely match.
-    datetimes = extract_datetimes(_URL_RE.sub(" ", stripped))
+    # Scrub URLs before scanning for dates/times, contacts, and tracking numbers so URL segments don't falsely match.
+    scrubbed = _URL_RE.sub(" ", stripped)
+    datetimes = extract_datetimes(scrubbed)
+    contacts = extract_contacts(scrubbed)
+    tracking = extract_tracking_numbers(scrubbed)
 
     # Do not add to the general `text` section when the entire clipboard is a
-    # single color, date/time, URL, or local path.
+    # single structured item (color, date/time, contact, tracking number, URL, or local path).
     is_only_path = len(paths) == 1 and normalize_path(stripped) == paths[0]
     is_only_url = len(urls) == 1 and normalize_url(stripped) == urls[0]
     is_only_color = len(colors) == 1 and next(iter(colors.keys())).strip() == stripped
     is_only_datetime = len(datetimes) == 1 and datetimes[0]["raw"].strip() == stripped
+    is_only_contact = len(contacts) == 1 and (
+        (contacts[0]["kind"] == "email" and normalize_email(stripped) == contacts[0]["value"])
+        or (
+            contacts[0]["kind"] == "phone"
+            and (p := normalize_phone(stripped)) is not None
+            and p["value"] == contacts[0]["value"]
+        )
+    )
+    is_only_tracking = len(tracking) == 1 and match_standalone_tracking(stripped) is not None
 
     other_text = (
         None
-        if (is_only_path or is_only_url or is_only_color or is_only_datetime)
+        if (
+            is_only_path
+            or is_only_url
+            or is_only_color
+            or is_only_datetime
+            or is_only_contact
+            or is_only_tracking
+        )
         else stripped
     )
     return {
         "colors": colors,
         "datetimes": datetimes,
+        "contacts": contacts,
+        "tracking": tracking,
         "urls": urls,
         "paths": paths,
         "text": other_text,
