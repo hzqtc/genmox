@@ -100,6 +100,8 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                     "subtext": subtext,
                     "image": img_path,
                     "submenus": [
+                        {"imagepreview": img_path},
+                        {"text": "-"},
                         {
                             "text": "Copy image",
                             "click": [sys.executable, script_path, "--copy-image", img_path],

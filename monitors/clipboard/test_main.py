@@ -315,12 +315,13 @@ class TestClipboardMonitor(unittest.TestCase):
                 self.assertEqual(item["submenus"][-1]["text"], "Delete")
                 self.assertEqual(item["submenus"][-1]["click"][2], "--delete")
 
-            # Image item has thumbnail path and Copy image / Save to Desktop actions
+            # Image item has thumbnail path, submenu image preview, and Copy/Save actions
             img_item = data_items[0]
             self.assertEqual(img_item["image"], tmpimg.name)
             self.assertEqual(img_item["text"], "1280 × 720")
-            self.assertEqual(img_item["submenus"][0]["click"][2], "--copy-image")
-            self.assertEqual(img_item["submenus"][3]["click"][2], "--save-image")
+            self.assertEqual(img_item["submenus"][0]["imagepreview"], tmpimg.name)
+            self.assertEqual(img_item["submenus"][2]["click"][2], "--copy-image")
+            self.assertEqual(img_item["submenus"][5]["click"][2], "--save-image")
 
             # Contacts items
             email_item = data_items[3]

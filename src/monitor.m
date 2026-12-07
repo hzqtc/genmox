@@ -273,6 +273,7 @@
                                                          : nil;
     NSString *menuItemTitleColor = [menuObj objectForKey:@"textcolor"];
     NSString *menuItemImagePath = [menuObj objectForKey:@"image"];
+    NSString *menuItemImagePreview = [menuObj objectForKey:@"imagepreview"];
     NSString *menuItemImageColor = [menuObj objectForKey:@"imagecolor"];
     NSString *menuItemSubtitle = [menuObj objectForKey:@"subtext"];
     NSString *menuItemBadge = [menuObj objectForKey:@"badge"];
@@ -291,6 +292,16 @@
     } else if (isSectionHeader && menuItemTitle != nil &&
                menuItemTitle.length > 0) {
       menuItem = [NSMenuItem sectionHeaderWithTitle:menuItemTitle];
+    } else if ([menuItemImagePreview isKindOfClass:[NSString class]] &&
+               menuItemImagePreview.length > 0) {
+      NSView *previewView = [self previewViewFromFile:menuItemImagePreview
+                                              maxSize:NSMakeSize(240, 160)];
+      if (previewView != nil) {
+        menuItem = [[NSMenuItem alloc] initWithTitle:@""
+                                              action:nil
+                                       keyEquivalent:@""];
+        menuItem.view = previewView;
+      }
     } else if ((menuItemTitle != nil && menuItemTitle.length > 0) ||
                (menuItemTitleSpans != nil && menuItemTitleSpans.count > 0)) {
       NSString *keyEq =
@@ -592,6 +603,53 @@
                                  operation:NSCompositingOperationSourceOver
                                   fraction:1.0];
                          }];
+}
+
+- (NSView *)previewViewFromFile:(NSString *)path maxSize:(NSSize)maxSize {
+  NSImage *src = [[NSImage alloc] initWithContentsOfFile:path];
+  if (src == nil || src.size.width <= 0 || src.size.height <= 0) {
+    return nil;
+  }
+
+  CGFloat srcW = src.size.width;
+  CGFloat srcH = src.size.height;
+  CGFloat scale = MIN(1.0, MIN(maxSize.width / srcW, maxSize.height / srcH));
+  CGFloat drawW = MAX(1.0, round(srcW * scale));
+  CGFloat drawH = MAX(1.0, round(srcH * scale));
+  NSSize imgSize = NSMakeSize(drawW, drawH);
+
+  NSImage *rendered = [self
+      bitmapImageWithSize:imgSize
+                drawBlock:^(NSRect rect) {
+                  [[NSBezierPath bezierPathWithRoundedRect:rect
+                                                   xRadius:6.0
+                                                   yRadius:6.0] addClip];
+                  [src drawInRect:rect
+                         fromRect:NSZeroRect
+                        operation:NSCompositingOperationSourceOver
+                         fraction:1.0];
+                  [[[NSColor labelColor] colorWithAlphaComponent:0.18]
+                      setStroke];
+                  NSBezierPath *border = [NSBezierPath
+                      bezierPathWithRoundedRect:NSInsetRect(rect, 0.5, 0.5)
+                                        xRadius:5.5
+                                        yRadius:5.5];
+                  border.lineWidth = 1.0;
+                  [border stroke];
+                }];
+
+  CGFloat padX = 12.0;
+  CGFloat padY = 6.0;
+  NSView *container = [[NSView alloc]
+      initWithFrame:NSMakeRect(0, 0, drawW + padX * 2, drawH + padY * 2)];
+  NSImageView *imageView =
+      [[NSImageView alloc] initWithFrame:NSMakeRect(padX, padY, drawW, drawH)];
+  imageView.image = rendered;
+  imageView.imageScaling = NSImageScaleNone;
+  imageView.autoresizingMask =
+      NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin;
+  [container addSubview:imageView];
+  return container;
 }
 
 - (void)menuWillOpen:(NSMenu *)menu {
