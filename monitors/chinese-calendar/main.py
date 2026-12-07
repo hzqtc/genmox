@@ -44,6 +44,21 @@ ZODIAC_EMOJIS = "🐭🐮🐯🐰🐉🐍🐴🐑🐵🐔🐶🐷"
 
 ZH_HOURS = "子丑丑寅寅卯卯辰辰巳巳午午未未申申酉酉戌戌亥亥子"
 
+SHICHEN_INFO: dict[str, tuple[str, str]] = {
+    "子": ("23:00–01:00", "夜半"),
+    "丑": ("01:00–03:00", "鸡鸣"),
+    "寅": ("03:00–05:00", "平旦"),
+    "卯": ("05:00–07:00", "日出"),
+    "辰": ("07:00–09:00", "食时"),
+    "巳": ("09:00–11:00", "隅中"),
+    "午": ("11:00–13:00", "日中"),
+    "未": ("13:00–15:00", "日昳"),
+    "申": ("15:00–17:00", "晡时"),
+    "酉": ("17:00–19:00", "日入"),
+    "戌": ("19:00–21:00", "黄昏"),
+    "亥": ("21:00–23:00", "人定"),
+}
+
 
 def main():
     now = datetime.now()
@@ -98,6 +113,8 @@ def main():
         summary += f" {solar_term}"
 
     shichen = chinese_time(now)
+    shichen_char = ZH_HOURS[now.hour]
+    shichen_range, shichen_alias = SHICHEN_INFO[shichen_char]
     moon = moon_phase_info(lunar_date, now)
     msg = {
         "text": summary,
@@ -105,18 +122,21 @@ def main():
         "tooltip": f"{lunar_year}年 {lunar_month}月{lunar_day} · {zodiac_emoji} {zodiac}年 · {shichen}",
         "menus": [
             {
+                "text": f"今天是：{lunar_year}年 {lunar_month}月{lunar_day}",
+                "badge": f"{zodiac_emoji} {zodiac}年",
+                "click": ["/usr/bin/open", wiki_url(f"{lunar_month}月{lunar_day}")],
+            },
+            {
+                "text": f"当前时辰：{shichen_char}时 ({shichen_range})",
+                "subtext": f"{shichen_alias} · {shichen}",
+            },
+            {
                 "text": f"月相：{moon['name']} ({moon['illumination']}%)",
                 "badge": f"第{moon['day']}/{moon['month_days']}天",
                 "subtext": f"下次新月 {moon['next_new']} · 满月 {moon['next_full']}",
                 "click": ["/usr/bin/open", "https://www.timeanddate.com/moon/phases/"],
             },
             {"text": "-"},
-            {
-                "text": f"今天是：{lunar_year}年 {lunar_month}月{lunar_day}",
-                "badge": f"{zodiac_emoji} {zodiac}年",
-                "subtext": shichen,
-                "click": ["/usr/bin/open", wiki_url(f"{lunar_month}月{lunar_day}")],
-            },
             {
                 "text": festival_text,
                 "badge": f"{festival_month}月{festival_day}",

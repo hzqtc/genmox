@@ -218,39 +218,40 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
         },
         "chinese-calendar": {
             "payload": {
-                "imagesymbol": "moonphase.waxing.crescent",
+                "imagesymbol": "moonphase.waning.crescent",
                 "text": "十月廿七",
                 "menus": [
                     {
-                        "text": "丙午年 🐴 · 乙亥月 · 甲子日",
-                        "subtext": "农历二〇二六年十月廿七",
-                        "click": "open",
-                    },
-                    {
-                        "text": "月相：蛾眉月",
-                        "subtext": "农历廿七 · 亮面 14%",
+                        "text": "今天是：丙午年 十月廿七",
+                        "badge": "🐴 马年",
                         "click": "open",
                     },
                     {
                         "text": "当前时辰：亥时 (21:00–23:00)",
                         "subtext": "人定 · 亥时二刻",
                     },
-                    {"text": "-"},
                     {
-                        "text": "下一个节气是：大雪",
-                        "subtext": "12月7日 · 1天后",
-                        "badge": "十月廿八",
+                        "text": "月相：残月 (14%)",
+                        "badge": "第27/30天",
+                        "subtext": "下次新月 12月9日 · 满月 12月24日",
                         "click": "open",
                     },
+                    {"text": "-"},
                     {
                         "text": "下一个节日是：腊八节",
                         "subtext": "1月15日 · 40天后",
                         "badge": "腊月初八",
                         "click": "open",
                     },
+                    {
+                        "text": "下一个节气是：大雪",
+                        "subtext": "12月7日 · 1天后",
+                        "badge": "十月廿八",
+                        "click": "open",
+                    },
                 ],
             },
-            "width": 320,
+            "width": 340,
         },
         "clipboard": {
             "payload": {
