@@ -3,6 +3,7 @@ import unittest
 from zoneinfo import ZoneInfo
 
 from main import (
+    aqi_category,
     build_output,
     compute_work_overlap,
     format_relative_badge,
@@ -76,6 +77,14 @@ class TestWorldClockMonitor(unittest.TestCase):
         self.assertEqual(weather_icon(73, is_day=False), "\u2744\uFE0E")
         self.assertEqual(weather_icon(95, is_day=True), "\u26A1\uFE0E")
 
+    def test_aqi_category(self):
+        self.assertEqual(aqi_category(30), "Good")
+        self.assertEqual(aqi_category(80), "Moderate")
+        self.assertEqual(aqi_category(133), "Unhealthy for Sensitive")
+        self.assertEqual(aqi_category(180), "Unhealthy")
+        self.assertEqual(aqi_category(250), "Very Unhealthy")
+        self.assertEqual(aqi_category(350), "Hazardous")
+
     def test_build_output_no_icon_and_compact_bar_text(self):
         la = datetime.datetime(2026, 12, 6, 22, 30, tzinfo=ZoneInfo("America/Los_Angeles"))
         out = build_output(
@@ -84,6 +93,8 @@ class TestWorldClockMonitor(unittest.TestCase):
             {
                 "Asia/Shanghai": {
                     "temp_c": 14.4,
+                    "feels_like_c": 12.8,
+                    "humidity": 68,
                     "weather_code": 2,
                     "is_day": 1,
                     "us_aqi": 42,
@@ -103,8 +114,10 @@ class TestWorldClockMonitor(unittest.TestCase):
         self.assertEqual(pvg["badge"], "+16h · Tomorrow")
         self.assertIn("\u2601\uFE0E 14°C · AQI 42", pvg["subtext"])
         self.assertIn("↑6:41AM ↓4:52PM (10h11m)", pvg["subtext"])
-        self.assertEqual(pvg["submenus"][0]["text"], "Copy time")
-        self.assertEqual(pvg["submenus"][1]["text"], "Copy conversion")
+        sub_texts = [s["text"] for s in pvg["submenus"]]
+        self.assertIn("Feels like 13°C · Humidity 68%", sub_texts)
+        self.assertIn("AQI 42 · Good", sub_texts)
+        self.assertIn("Open forecast", sub_texts)
         self.assertEqual(pvg["submenus"][-1]["text"], "Open on time.is")
 
 

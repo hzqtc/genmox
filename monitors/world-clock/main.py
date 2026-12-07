@@ -61,6 +61,22 @@ def weather_icon(code: int, is_day: bool = True) -> str:
     return ""
 
 
+def aqi_category(aqi: int | float) -> str:
+    """Return US EPA AQI category label."""
+    val = round(aqi)
+    if val <= 50:
+        return "Good"
+    if val <= 100:
+        return "Moderate"
+    if val <= 150:
+        return "Unhealthy for Sensitive"
+    if val <= 200:
+        return "Unhealthy"
+    if val <= 300:
+        return "Very Unhealthy"
+    return "Hazardous"
+
+
 def parse_zone_arg(arg: str) -> tuple[str, str, str]:
     """Parse `Asia/Shanghai`, `PVG=Asia/Shanghai`, or `BLR:Bangalore=Asia/Kolkata` into `(tz_name, city_name, short_code)`."""
     custom_code = ""
@@ -258,7 +274,7 @@ def fetch_city_weather(
         {
             "latitude": coords["lat"],
             "longitude": coords["lon"],
-            "current": "temperature_2m,weather_code,is_day",
+            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day",
             "daily": "sunrise,sunset",
             "timezone": tz_name,
             "forecast_days": 1,
@@ -285,6 +301,8 @@ def fetch_city_weather(
 
     weather: dict[str, Any] = {
         "temp_c": current.get("temperature_2m"),
+        "feels_like_c": current.get("apparent_temperature"),
+        "humidity": current.get("relative_humidity_2m"),
         "weather_code": current.get("weather_code"),
         "is_day": current.get("is_day", 1),
         "us_aqi": us_aqi,
@@ -368,15 +386,34 @@ def build_output(
         )
         overlap_text = compute_work_overlap(now_local, target_dt)
         time_is_url = f"https://time.is/{city.replace(' ', '_')}"
+        forecast_url = f"https://www.timeanddate.com/weather/?query={urllib.parse.quote(city)}"
+
+        info_items: list[dict[str, Any]] = []
+        if isinstance(weather, dict):
+            detail_parts: list[str] = []
+            feels = weather.get("feels_like_c")
+            hum = weather.get("humidity")
+            if isinstance(feels, (int, float)):
+                detail_parts.append(f"Feels like {round(feels)}°C")
+            if isinstance(hum, (int, float)):
+                detail_parts.append(f"Humidity {round(hum)}%")
+            if detail_parts:
+                info_items.append({"text": " · ".join(detail_parts)})
+            us_aqi = weather.get("us_aqi")
+            if isinstance(us_aqi, (int, float)):
+                info_items.append({"text": f"AQI {round(us_aqi)} · {aqi_category(us_aqi)}"})
+        if overlap_text:
+            info_items.append({"text": overlap_text})
 
         submenus: list[dict[str, Any]] = [
             {"text": "Copy time", "subtext": copy_time, "copy": copy_time},
             {"text": "Copy conversion", "subtext": copy_conv, "copy": copy_conv},
             {"text": "-"},
         ]
-        if overlap_text:
-            submenus.append({"text": overlap_text})
+        if info_items:
+            submenus.extend(info_items)
             submenus.append({"text": "-"})
+        submenus.append({"text": "Open forecast", "click": ["/usr/bin/open", forecast_url]})
         submenus.append({"text": "Open on time.is", "click": ["/usr/bin/open", time_is_url]})
 
         sunrise_iso = str(weather.get("sunrise") or "") if isinstance(weather, dict) else ""
