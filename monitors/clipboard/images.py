@@ -61,6 +61,13 @@ function run(argv) {
 }
 """
 
+_CLEAR_CLIPBOARD_JXA = r"""
+ObjC.import("AppKit");
+var pb = $.NSPasteboard.generalPasteboard;
+pb.clearContents;
+String(pb.changeCount);
+"""
+
 
 def images_dir(base_dir: str | None = None) -> str:
     root = base_dir or os.path.dirname(os.path.abspath(__file__))
@@ -130,6 +137,19 @@ def copy_image_to_clipboard(image_path: str) -> int | None:
     try:
         out = subprocess.check_output(
             ["/usr/bin/osascript", "-l", "JavaScript", "-e", _COPY_IMAGE_JXA, image_path],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return int(out) if out.lstrip("-").isdigit() else None
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+
+
+def clear_system_clipboard() -> int | None:
+    """Clear all contents from the macOS system clipboard; returns the new changeCount."""
+    try:
+        out = subprocess.check_output(
+            ["/usr/bin/osascript", "-l", "JavaScript", "-e", _CLEAR_CLIPBOARD_JXA],
             text=True,
             stderr=subprocess.DEVNULL,
         ).strip()

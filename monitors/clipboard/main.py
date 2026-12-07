@@ -17,7 +17,12 @@ from history import (
     merge_image,
     save_history,
 )
-from images import capture_clipboard_image, copy_image_to_clipboard, save_image_to_desktop
+from images import (
+    capture_clipboard_image,
+    clear_system_clipboard,
+    copy_image_to_clipboard,
+    save_image_to_desktop,
+)
 from render import build_menu
 
 # Avoid running regexes over multi-megabyte clipboard buffers every second.
@@ -36,12 +41,8 @@ def main() -> None:
     script_path = os.path.abspath(__file__)
 
     if "--clear" in sys.argv:
-        history = load_history()
-        current = get_clipboard_text()
-        clear_all_history(
-            clipboard_hash(current) if current else "",
-            current_change_count=history.get("last_pasteboard_change_count"),
-        )
+        new_cc = clear_system_clipboard()
+        clear_all_history("", current_change_count=new_cc)
         return
 
     if "--delete" in sys.argv:
