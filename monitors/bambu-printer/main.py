@@ -12,6 +12,7 @@ from typing import Any
 from config import (
     DEFAULT_MQTT_TIMEOUT_SECONDS,
     OFFLINE_CACHE_SECONDS,
+    OFFLINE_FAILURE_THRESHOLD,
     load_env,
     load_state,
     save_state,
@@ -43,6 +44,7 @@ def poll_printer(
     cached_print = state.get("print") if isinstance(state.get("print"), dict) else {}
     last_pushall = float(state.get("last_pushall") or 0.0)
     offline_since = float(state.get("offline_since") or 0.0)
+    consecutive_failures = int(state.get("consecutive_failures") or 0)
     prev_notified = str(state.get("last_notified_state") or "")
     discovered_ip = str(state.get("discovered_ip") or "")
     discovered_name = str(state.get("discovered_name") or "")
@@ -88,27 +90,40 @@ def poll_printer(
             port=port,
             timeout=timeout,
         )
-        # If the previously-working IP stopped responding, try one fresh LAN discovery
-        # right away in case DHCP reassigned the IP while online.
-        if merged_print is None and not explicit_ip:
-            found_ip = discover_fn(serial)
-            if found_ip and found_ip != active_ip:
-                active_ip = found_ip
-                merged_print, new_pushall = fetch_fn(
-                    ip=active_ip,
-                    serial=serial,
-                    access_code=access_code,
-                    cached_print=cached_print,
-                    last_pushall=last_pushall,
-                    port=port,
-                    timeout=timeout,
-                )
+        # Transient single-poll blip while online: keep showing cached state until
+        # OFFLINE_FAILURE_THRESHOLD consecutive failures occur.
+        if merged_print is None:
+            next_failures = consecutive_failures + 1
+            if cached_print and next_failures < OFFLINE_FAILURE_THRESHOLD:
+                new_state = {
+                    **state,
+                    "consecutive_failures": next_failures,
+                    "discovered_ip": active_ip,
+                    "discovered_name": discovered_name,
+                }
+                return new_state, cached_print, printer_name
+
+            # Reached failure threshold: try fresh LAN discovery (including same IP if alive).
+            if not explicit_ip:
+                found_ip = discover_fn(serial)
+                if found_ip:
+                    active_ip = found_ip
+                    merged_print, new_pushall = fetch_fn(
+                        ip=active_ip,
+                        serial=serial,
+                        access_code=access_code,
+                        cached_print=cached_print,
+                        last_pushall=last_pushall,
+                        port=port,
+                        timeout=timeout,
+                    )
 
     if merged_print is None:
         new_state = {
             "print": cached_print,
             "last_pushall": last_pushall,
             "offline_since": now,
+            "consecutive_failures": 0,
             "last_notified_state": prev_notified,
             "discovered_ip": "",
             "discovered_name": discovered_name,
@@ -123,6 +138,7 @@ def poll_printer(
         "print": merged_print,
         "last_pushall": new_pushall,
         "offline_since": 0.0,
+        "consecutive_failures": 0,
         "last_notified_state": new_notified,
         "discovered_ip": active_ip,
         "discovered_name": discovered_name,
@@ -140,6 +156,7 @@ def main() -> None:
     state = load_state()
     if "--rediscover" in sys.argv:
         state["offline_since"] = 0.0
+        state["consecutive_failures"] = 0
         state["last_pushall"] = 0.0
         state["discovered_ip"] = ""
         save_state(state)

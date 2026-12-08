@@ -175,22 +175,37 @@ class TestBambuPrinterMonitor(unittest.TestCase):
         self.assertEqual(new_state["offline_since"], 0.0)
         self.assertEqual(new_state["discovered_ip"], "192.168.86.27")
 
-        # 3. Going offline clears discovered_ip and starts a fresh 30-min offline_since window
+        # 3. Transient failures while online keep cached state until 3rd consecutive failure
         def fail_discover(_serial):
             return None
 
         def fail_fetch(**_kwargs):
             return None, 0.0
 
+        st = new_state
+        for attempt in (1, 2):
+            st, merged_blip, _ = poll_printer(
+                env=env,
+                state=st,
+                now=5000.0 + attempt * 15,
+                discover_fn=fail_discover,
+                fetch_fn=fail_fetch,
+            )
+            self.assertIsNotNone(merged_blip)
+            self.assertEqual(st["consecutive_failures"], attempt)
+            self.assertEqual(st["offline_since"], 0.0)
+            self.assertEqual(st["discovered_ip"], "192.168.86.27")
+
+        # 3rd consecutive failure triggers discovery and enters 30-min offline cache
         off_state, merged_off, _ = poll_printer(
             env=env,
-            state=new_state,
-            now=5000.0,
+            state=st,
+            now=5060.0,
             discover_fn=fail_discover,
             fetch_fn=fail_fetch,
         )
         self.assertIsNone(merged_off)
-        self.assertEqual(off_state["offline_since"], 5000.0)
+        self.assertEqual(off_state["offline_since"], 5060.0)
         self.assertEqual(off_state["discovered_ip"], "")
 
 

@@ -14,8 +14,10 @@ STATE_FILE = SCRIPT_DIR / ".state.json"
 # Bambu P1/A1 firmware throttles full `pushall` snapshots to once every 5 minutes.
 PUSHALL_INTERVAL_SECONDS = 300
 DEFAULT_MQTT_TIMEOUT_SECONDS = 5.0
-TCP_PROBE_TIMEOUT_SECONDS = 1.0
+TCP_PROBE_TIMEOUT_SECONDS = 1.5
 
+# Require 3 consecutive failed polls before marking offline (avoids transient Wi-Fi/MCU blips).
+OFFLINE_FAILURE_THRESHOLD = 3
 # Once offline, cache offline status for 30 minutes before re-discovering on LAN.
 OFFLINE_CACHE_SECONDS = 1800
 
