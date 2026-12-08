@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
+from pathlib import Path
 from typing import Any
 
 from config import (
@@ -25,6 +27,15 @@ from render import (
 
 
 def main() -> None:
+    script_path = str(Path(__file__).resolve())
+    if "--rediscover" in sys.argv:
+        state = load_state()
+        state["last_discovery"] = 0.0
+        state["last_pushall"] = 0.0
+        state["discovered_ip"] = ""
+        save_state(state)
+        return
+
     env = load_env()
     serial = env.get("BAMBU_SERIAL", "")
     access_code = env.get("BAMBU_ACCESS_CODE", "")
@@ -106,7 +117,7 @@ def main() -> None:
                     "discovered_name": discovered_name,
                 }
             )
-        print(json.dumps(build_output(printer_name, None, online=False)))
+        print(json.dumps(build_output(printer_name, None, online=False, script_path=script_path)))
         return
 
     gcode_state = str(merged_print.get("gcode_state") or "IDLE").upper()
@@ -124,7 +135,7 @@ def main() -> None:
         }
     )
 
-    print(json.dumps(build_output(printer_name, merged_print, online=True)))
+    print(json.dumps(build_output(printer_name, merged_print, online=True, script_path=script_path)))
 
 
 if __name__ == "__main__":

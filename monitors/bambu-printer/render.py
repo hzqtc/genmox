@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -176,25 +177,38 @@ def build_config_error_output() -> dict[str, Any]:
     }
 
 
+def _rediscover_item(script_path: str) -> dict[str, Any]:
+    return {
+        "text": "Rediscover & Refresh",
+        "click": [sys.executable, script_path, "--rediscover"],
+        "refresh": True,
+    }
+
+
 def build_output(
     printer_name: str,
     print_data: dict[str, Any] | None,
     online: bool,
+    script_path: str | None = None,
 ) -> dict[str, Any]:
     """Build the GenMoX menu bar JSON payload from merged printer telemetry."""
     if not online or print_data is None:
+        offline_menus: list[dict[str, Any]] = [
+            {
+                "text": printer_name,
+                "badge": "Offline",
+                "imagecolor": "#636366",
+                "subtext": "Printer unreachable on LAN",
+            },
+        ]
+        if script_path:
+            offline_menus.append({"text": "-"})
+            offline_menus.append(_rediscover_item(script_path))
         return {
             "imagesymbol": "cube.transparent",
             "text": "",
             "tooltip": f"{printer_name}: Offline",
-            "menus": [
-                {
-                    "text": printer_name,
-                    "badge": "Offline",
-                    "imagecolor": "#636366",
-                    "subtext": "Printer unreachable on LAN",
-                },
-            ],
+            "menus": offline_menus,
         }
 
     state = str(print_data.get("gcode_state") or "IDLE").upper()
@@ -297,12 +311,17 @@ def build_output(
         menus.append({"text": "-"})
         menus.append({"text": f"Speed: {spd}"})
 
-    # Quick action to launch Bambu Studio if installed
+    # Quick actions
+    action_items: list[dict[str, Any]] = []
     if Path("/Applications/BambuStudio.app").exists():
-        menus.append({"text": "-"})
-        menus.append(
+        action_items.append(
             {"text": "Open Bambu Studio", "click": ["/usr/bin/open", "-a", "BambuStudio"]}
         )
+    if script_path:
+        action_items.append(_rediscover_item(script_path))
+    if action_items:
+        menus.append({"text": "-"})
+        menus.extend(action_items)
 
     return {
         "imagesymbol": symbol,

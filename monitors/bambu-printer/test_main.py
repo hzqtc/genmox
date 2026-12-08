@@ -106,10 +106,13 @@ class TestBambuPrinterMonitor(unittest.TestCase):
         self.assertEqual(job_menu["badge"], "42%")
 
     def test_build_output_offline(self):
-        out = build_output("P1S", None, online=False)
+        out = build_output("P1S", None, online=False, script_path="/path/main.py")
         self.assertEqual(out["imagesymbol"], "cube.transparent")
         self.assertEqual(out["text"], "")
         self.assertEqual(out["menus"][0]["badge"], "Offline")
+        self.assertEqual(out["menus"][-1]["text"], "Rediscover & Refresh")
+        self.assertEqual(out["menus"][-1]["click"][2], "--rediscover")
+        self.assertTrue(out["menus"][-1]["refresh"])
 
     def test_parse_ssdp_notify(self):
         packet = (
