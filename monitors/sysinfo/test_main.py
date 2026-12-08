@@ -6,6 +6,7 @@ from main import (
     format_rate,
     format_uptime,
     parse_battery,
+    parse_gpu,
     parse_processes,
     parse_sysctl_bundle,
     parse_vm_stat,
@@ -75,10 +76,25 @@ class TestSysinfoMonitor(unittest.TestCase):
         self.assertEqual(batt["health_pct"], 96)
         self.assertEqual(batt["watts"], 67)
 
+    def test_parse_gpu(self):
+        raw = (
+            '"PerformanceStatistics" = {"Device Utilization %"=24,"In use system memory"=1073741824}\n'
+            '"model" = "Apple M4"\n'
+            '"gpu-core-count" = 10\n'
+        )
+        gpu = parse_gpu(raw)
+        assert gpu is not None
+        self.assertEqual(gpu["pct"], 24.0)
+        self.assertEqual(gpu["model"], "Apple M4")
+        self.assertEqual(gpu["cores"], 10)
+        self.assertEqual(gpu["in_use_bytes"], 1073741824)
+        self.assertIsNone(parse_gpu("no gpu stats here"))
+
     def test_build_output_quiet_vs_alert(self):
         base_kwargs = dict(
             ncpu=10,
             load=(1.5, 1.8, 1.4),
+            gpu={"pct": 24.0, "model": "Apple M4", "cores": 10, "in_use_bytes": 1073741824},
             mem={"used_bytes": 8 * 1024**3, "total_bytes": 16 * 1024**3, "pct": 50.0},
             swap_used_mb=0.0,
             swap_total_mb=0.0,
@@ -92,6 +108,9 @@ class TestSysinfoMonitor(unittest.TestCase):
         quiet = build_output(cpu_pct=18.0, **base_kwargs)
         self.assertEqual(quiet["text"], "")
         self.assertEqual(quiet["imagesymbol"], "gauge.with.dots.needle.33percent")
+        self.assertEqual(quiet["menus"][2]["text"], "GPU")
+        self.assertEqual(quiet["menus"][2]["badge"], "24%")
+        self.assertEqual(quiet["menus"][2]["subtext"], "Apple M4 · 10 cores · 1.0 GB in use")
 
         alert = build_output(cpu_pct=88.0, **base_kwargs)
         self.assertEqual(alert["text"], "CPU 88%")

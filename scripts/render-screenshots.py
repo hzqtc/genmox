@@ -526,6 +526,12 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                         "imagecolor": "#66CC99",
                     },
                     {
+                        "text": "GPU",
+                        "subtext": "Apple M4 · 10 cores · 1.1 GB in use",
+                        "badge": "14%",
+                        "imagecolor": "#66CC99",
+                    },
+                    {
                         "text": "Memory",
                         "subtext": "11.2 GB / 16.0 GB · Swap 256 MB",
                         "badge": "70%",

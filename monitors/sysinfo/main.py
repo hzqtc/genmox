@@ -162,6 +162,23 @@ def parse_processes(raw: str, ncpu: int) -> tuple[float, list[dict[str, Any]], l
     return total_cpu_pct, top_cpu, top_mem
 
 
+def parse_gpu(ioreg_raw: str) -> dict[str, Any] | None:
+    """Parse `ioreg -r -d 1 -w 0 -c IOAccelerator` for Apple Silicon / macOS GPU stats."""
+    m_util = re.search(r'"Device Utilization %"\s*=\s*(\d+)', ioreg_raw)
+    if not m_util:
+        return None
+    util_pct = float(m_util.group(1))
+    m_model = re.search(r'"model"\s*=\s*"([^"]+)"', ioreg_raw)
+    m_cores = re.search(r'"gpu-core-count"\s*=\s*(\d+)', ioreg_raw)
+    m_mem = re.search(r'"In use system memory"\s*=\s*(\d+)', ioreg_raw)
+    return {
+        "pct": util_pct,
+        "model": m_model.group(1) if m_model else "",
+        "cores": int(m_cores.group(1)) if m_cores else 0,
+        "in_use_bytes": int(m_mem.group(1)) if m_mem else 0,
+    }
+
+
 def parse_battery(pmset_raw: str, ioreg_raw: str = "") -> dict[str, Any] | None:
     """Parse `pmset -g batt` (+ optional `ioreg`) into battery info, or None on desktop Macs."""
     m = re.search(r"(\d+)%;\s*([^;]+);\s*([^\n]+)", pmset_raw)
@@ -263,6 +280,7 @@ def build_output(
     cpu_pct: float,
     ncpu: int,
     load: tuple[float, float, float],
+    gpu: dict[str, Any] | None = None,
     mem: dict[str, Any],
     swap_used_mb: float,
     swap_total_mb: float,
@@ -311,23 +329,45 @@ def build_output(
             "badge": f"{cpu_pct:.0f}%",
             "imagecolor": level_color(cpu_pct, 60.0, CPU_WARN_PCT),
         },
-        {
-            "text": "Memory",
-            "subtext": f"{format_bytes(mem['used_bytes'])} / {format_bytes(mem['total_bytes'])}{swap_str}",
-            "badge": f"{mem['pct']:.0f}%",
-            "imagecolor": level_color(mem["pct"], 70.0, MEM_WARN_PCT),
-        },
-        {
-            "text": "Disk (/)",
-            "subtext": f"{format_bytes(disk['free_bytes'])} free of {format_bytes(disk['total_bytes'])}",
-            "badge": f"{disk['pct']:.0f}%",
-            "imagecolor": level_color(disk["pct"], 75.0, DISK_WARN_PCT),
-        },
-        {
-            "text": "Uptime",
-            "badge": format_uptime(uptime_sec),
-        },
     ]
+
+    if gpu is not None:
+        gpu_parts: list[str] = []
+        if gpu.get("model"):
+            gpu_parts.append(str(gpu["model"]))
+        if gpu.get("cores"):
+            gpu_parts.append(f"{gpu['cores']} cores")
+        if gpu.get("in_use_bytes"):
+            gpu_parts.append(f"{format_bytes(gpu['in_use_bytes'])} in use")
+        menus.append(
+            {
+                "text": "GPU",
+                "subtext": " · ".join(gpu_parts) if gpu_parts else "Accelerator",
+                "badge": f"{gpu['pct']:.0f}%",
+                "imagecolor": level_color(gpu["pct"], 60.0, 85.0),
+            }
+        )
+
+    menus.extend(
+        [
+            {
+                "text": "Memory",
+                "subtext": f"{format_bytes(mem['used_bytes'])} / {format_bytes(mem['total_bytes'])}{swap_str}",
+                "badge": f"{mem['pct']:.0f}%",
+                "imagecolor": level_color(mem["pct"], 70.0, MEM_WARN_PCT),
+            },
+            {
+                "text": "Disk (/)",
+                "subtext": f"{format_bytes(disk['free_bytes'])} free of {format_bytes(disk['total_bytes'])}",
+                "badge": f"{disk['pct']:.0f}%",
+                "imagecolor": level_color(disk["pct"], 75.0, DISK_WARN_PCT),
+            },
+            {
+                "text": "Uptime",
+                "badge": format_uptime(uptime_sec),
+            },
+        ]
+    )
 
     if battery is not None:
         batt_parts = [battery["state"].capitalize()]
@@ -417,7 +457,7 @@ def build_output(
 
 def main() -> None:
     now_ts = time.time()
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         f_sys = pool.submit(
             _run,
             ["/usr/sbin/sysctl", "-n", "hw.ncpu", "hw.memsize", "vm.loadavg", "vm.swapusage", "kern.boottime"],
@@ -425,12 +465,14 @@ def main() -> None:
         f_vm = pool.submit(_run, ["/usr/bin/vm_stat"])
         f_ps = pool.submit(_run, ["/bin/ps", "-axo", "pid,pcpu,rss,comm"])
         f_batt = pool.submit(_run, ["/usr/bin/pmset", "-g", "batt"])
+        f_gpu = pool.submit(_run, ["/usr/sbin/ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"])
         f_net = pool.submit(get_network_stats, now_ts)
 
         sys_info = parse_sysctl_bundle(f_sys.result())
         vm_raw = f_vm.result()
         ps_raw = f_ps.result()
         batt_raw = f_batt.result()
+        gpu = parse_gpu(f_gpu.result())
         network = f_net.result()
 
     ioreg_raw = (
@@ -448,6 +490,7 @@ def main() -> None:
         cpu_pct=cpu_pct,
         ncpu=sys_info["ncpu"],
         load=sys_info["load"],
+        gpu=gpu,
         mem=mem,
         swap_used_mb=sys_info["swap_used_mb"],
         swap_total_mb=sys_info["swap_total_mb"],
