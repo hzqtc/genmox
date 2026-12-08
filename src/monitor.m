@@ -15,6 +15,8 @@
   Command *menuOpenCommand;
   // Command to run when menu is closed
   Command *menuCloseCommand;
+  // Last rendered JSON output to avoid redundant menu rebuilds / submenu flicker
+  NSData *lastOutputData;
 }
 
 @synthesize command, name, interval, pauseWhenOpen, verboseLogging, isActive, onStop;
@@ -148,7 +150,12 @@
     return;
   }
   if (commandOutput) {
-    if ([self parseCommandOutputInJSON:commandOutput] != 0) {
+    if (lastOutputData != nil && [commandOutput isEqualToData:lastOutputData]) {
+      return;
+    }
+    if ([self parseCommandOutputInJSON:commandOutput] == 0) {
+      lastOutputData = commandOutput;
+    } else {
       NSLog(@"[%@] Command gives incorrect output.", self.name);
     }
   } else {
