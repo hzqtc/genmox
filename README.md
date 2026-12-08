@@ -25,7 +25,7 @@ GenMoX is a lightweight, scriptable menu bar monitor for macOS. Instead of runni
     </td>
     <td width="50%" valign="top">
       <strong><a href="monitors/git-repo/repo-status.sh">Git Repos</a></strong><br/>
-      Parallel uncommitted diff stats, ahead/behind counts, commit history, and primary language badges across local repositories.<br/><br/>
+      Parallel uncommitted diff stats, ahead/behind counts, language badges, and cached GitHub submenus (CI status, latest release, stars/forks, open PRs &amp; issues).<br/><br/>
       <img src="screenshots/git-repo.png" alt="Git repos monitor"/>
     </td>
   </tr>

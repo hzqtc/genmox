@@ -236,8 +236,8 @@ repo_status() {
   fi
 
   # Emit tab-separated fields (assembled into JSON in one jq call at the end).
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$text" "$click" "$primary_lang" "$subtext" "$color" "${last_commit_unix:-0}"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$text" "$remote_url" "$primary_lang" "$subtext" "$color" "${last_commit_unix:-0}" "$repo"
 }
 
 # --- Find Git directories and process in parallel with bash background jobs ---
@@ -257,16 +257,90 @@ if ((idx == 0)); then
   exit 0
 fi
 
-cat "$tmp_out"/*.tsv | jq -Rs '
+# --- Refresh GitHub GraphQL cache in the background at most once per 5 minutes ---
+GITHUB_CACHE="$CACHE_DIR/github.json"
+GITHUB_REFRESH_INTERVAL="${GITHUB_REFRESH_INTERVAL:-300}"
+gh_stale=1
+if [[ -f "$GITHUB_CACHE" ]]; then
+  gh_mtime=$(stat -f %m "$GITHUB_CACHE" 2>/dev/null || echo 0)
+  ((NOW - gh_mtime < GITHUB_REFRESH_INTERVAL)) && gh_stale=0
+fi
+
+if ((gh_stale)) && command -v gh &>/dev/null && command -v python3 &>/dev/null; then
+  gh_slugs=()
+  while IFS=$'\t' read -r _ r_url _ _ _ _ _; do
+    if [[ "$r_url" =~ ^https://github\.com/([^/]+/[^/]+)$ ]]; then
+      gh_slugs+=("${BASH_REMATCH[1]}")
+    fi
+  done < <(cat "$tmp_out"/*.tsv)
+  if ((${#gh_slugs[@]} > 0)); then
+    python3 "$script_dir/github_cache.py" "${gh_slugs[@]}" &>/dev/null &
+  fi
+fi
+
+gh_json='{"repos":{}}'
+if [[ -f "$GITHUB_CACHE" ]] && jq -e '.repos | type == "object"' "$GITHUB_CACHE" &>/dev/null; then
+  gh_json=$(<"$GITHUB_CACHE")
+fi
+
+cat "$tmp_out"/*.tsv | jq -Rs --argjson gh "$gh_json" '
+  def trunc($n): if length <= $n then . else .[:$n - 1] + "…" end;
+  def gh_slug($url):
+    if ($url | startswith("https://github.com/")) then
+      ($url | sub("^https://github\\.com/"; "") | ascii_downcase)
+    else "" end;
+  def ci_item($ci):
+    if $ci == null then []
+    else
+      (if $ci.state == "SUCCESS" then {label: "CI: Passing", sym: "checkmark.circle.fill", col: "#66CC99"}
+       elif ($ci.state == "FAILURE" or $ci.state == "ERROR") then {label: "CI: Failing", sym: "xmark.circle.fill", col: "#FF6B6B"}
+       elif ($ci.state == "PENDING" or $ci.state == "EXPECTED") then {label: "CI: Running", sym: "clock.fill", col: "#F59E0B"}
+       else {label: ("CI: " + $ci.state), sym: "questionmark.circle", col: "#909090"} end) as $st |
+      [{
+        text: $st.label,
+        imagesymbol: $st.sym,
+        imagecolor: $st.col,
+        click: ["/usr/bin/open", $ci.url]
+      } + (if ($ci.name // "") != "" then {subtext: $ci.name} else {} end)]
+    end;
+  def build_submenus($url; $path; $info):
+    (if $url != "" then [{text: (if ($url | startswith("https://github.com/")) then "Open on GitHub" else "Open Remote" end), click: ["/usr/bin/open", $url]}] else [] end)
+    + [{text: "Open in Finder", click: ["/usr/bin/open", $path]}]
+    + (if $info == null then [] else
+        [{text: "-"}]
+        + ci_item($info.ci)
+        + (if $info.release != null then
+            [{text: ("Release: " + $info.release.tag), click: ["/usr/bin/open", $info.release.url]}
+             + (if ($info.release.date // "") != "" then {subtext: $info.release.date} else {} end)]
+           else [] end)
+        + [{text: ("★ " + ($info.stars | tostring) + "  ·  ⑂ " + ($info.forks | tostring))}]
+        + [{text: "-"}]
+        + [{text: "Pull Requests", badge: ($info.pr_count | tostring), click: ["/usr/bin/open", ($url + "/pulls")]}]
+        + (($info.prs // []) | map({
+            text: ("#" + (.number | tostring) + " " + (.title | trunc(38))),
+            click: ["/usr/bin/open", .url]
+          } + (if .draft then {badge: "Draft"} else {} end)))
+        + [{text: "Issues", badge: ($info.issue_count | tostring), click: ["/usr/bin/open", ($url + "/issues")]}]
+        + (($info.issues // []) | map({
+            text: ("#" + (.number | tostring) + " " + (.title | trunc(38))),
+            click: ["/usr/bin/open", .url]
+          }))
+      end);
+
   split("\n") | map(select(length > 0)) |
   map(
-    split("\t") | {
+    split("\t") |
+    (.[1] // "") as $url |
+    (.[6] // "") as $path |
+    (gh_slug($url)) as $slug |
+    (if $slug != "" then $gh.repos[$slug] else null end) as $info |
+    {
       text: .[0],
-      click: .[1],
       badge: .[2],
       subtext: .[3],
       imagecolor: .[4],
-      last_commit: ((.[5] // "0") | tonumber)
+      last_commit: ((.[5] // "0") | tonumber),
+      submenus: build_submenus($url; $path; $info)
     }
   ) |
   sort_by(-.last_commit) as $menus |

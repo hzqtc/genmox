@@ -328,39 +328,62 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                         "subtext": "254 commits; last commit just now",
                         "badge": "Objective-C",
                         "imagecolor": "#FF9E6D",
-                        "click": "open",
+                        "submenus": [
+                            {"text": "Open on GitHub", "click": "open"},
+                            {"text": "Open in Finder", "click": "open"},
+                            {"text": "-"},
+                            {
+                                "text": "CI: Passing",
+                                "subtext": "build-and-test",
+                                "imagesymbol": "checkmark.circle.fill",
+                                "imagecolor": "#66CC99",
+                                "click": "open",
+                            },
+                            {
+                                "text": "Release: v1.4.0",
+                                "subtext": "2026-11-20",
+                                "click": "open",
+                            },
+                            {"text": "★ 42  ·  ⑂ 5"},
+                            {"text": "-"},
+                            {"text": "Pull Requests", "badge": "1", "click": "open"},
+                            {"text": "#15 Add sysinfo monitor", "click": "open"},
+                            {"text": "Issues", "badge": "2", "click": "open"},
+                            {"text": "#12 Support light mode icons", "click": "open"},
+                        ],
                     },
                     {
                         "text": "dotfiles: Out of sync (1 ahead / 0 behind)",
                         "subtext": "182 commits; last commit 3 hours ago",
                         "badge": "Shell",
                         "imagecolor": "#E9C7FF",
-                        "click": "open",
+                        "submenus": [{"text": "Open on GitHub"}],
                     },
                     {
                         "text": "taproom: Up to date",
                         "subtext": "251 commits; last commit 1 day ago",
                         "badge": "Go",
                         "imagecolor": "#66CC99",
-                        "click": "open",
+                        "submenus": [{"text": "Open on GitHub"}],
                     },
                     {
                         "text": "glance-ios: Up to date",
                         "subtext": "149 commits; last commit 4 days ago",
                         "badge": "Swift",
                         "imagecolor": "#66CC99",
-                        "click": "open",
+                        "submenus": [{"text": "Open on GitHub"}],
                     },
                     {
                         "text": "blog: Up to date",
                         "subtext": "101 commits; last commit 1 week ago",
                         "badge": "HTML",
                         "imagecolor": "#66CC99",
-                        "click": "open",
+                        "submenus": [{"text": "Open on GitHub"}],
                     },
                 ],
             },
             "width": 470,
+            "open_submenu_index": 0,
         },
         "now-playing": {
             "payload": {
@@ -1051,6 +1074,9 @@ def render_all(only: list[str] | None = None) -> None:
         for m in p.get("menus") or []:
             if m.get("imagesymbol"):
                 all_syms.append(m["imagesymbol"])
+            for s in m.get("submenus") or []:
+                if s.get("imagesymbol"):
+                    all_syms.append(s["imagesymbol"])
     symbols = export_sf_symbols(all_syms)
 
     with tempfile.TemporaryDirectory(prefix="genmox-shots-") as tmpdir:
