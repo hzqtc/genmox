@@ -20,8 +20,8 @@ TCP_PROBE_TIMEOUT_SECONDS = 1.0
 SSDP_MULTICAST_GROUP = "239.255.255.250"
 SSDP_PORT = 2021
 SSDP_TIMEOUT_SECONDS = 6.0
-# Avoid blocking 6s on SSDP every 15s poll while the printer is powered off.
-DISCOVERY_INTERVAL_SECONDS = 300
+# Once offline, cache offline status for 30 minutes before re-discovering on LAN.
+OFFLINE_CACHE_SECONDS = 1800
 
 _ENV_KEYS = (
     "BAMBU_IP",

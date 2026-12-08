@@ -142,6 +142,71 @@ class TestBambuPrinterMonitor(unittest.TestCase):
         self.assertIsNone(merged)
         self.assertEqual(pushall, 0.0)
 
+    def test_offline_cache_30m_and_fresh_discovery_without_reusing_old_ip(self):
+        from config import OFFLINE_CACHE_SECONDS
+        from main import poll_printer
+
+        env = {"BAMBU_SERIAL": "03900D572401691", "BAMBU_ACCESS_CODE": "12345678"}
+
+        # 1. Within 30-min offline window: neither discover nor fetch is called
+        called = {"discover": 0, "fetch_ips": []}
+
+        def fake_discover(_serial):
+            called["discover"] += 1
+            return "192.168.86.27", "Bambu A1"
+
+        def fake_fetch(**kwargs):
+            called["fetch_ips"].append(kwargs["ip"])
+            return {"gcode_state": "IDLE"}, 100.0
+
+        state = {
+            "offline_since": 1000.0,
+            "discovered_ip": "192.168.86.53",
+            "discovered_name": "Bambu A1",
+        }
+        new_state, merged, _ = poll_printer(
+            env=env,
+            state=state,
+            now=1000.0 + OFFLINE_CACHE_SECONDS - 10,
+            discover_fn=fake_discover,
+            fetch_fn=fake_fetch,
+        )
+        self.assertIsNone(merged)
+        self.assertEqual(called["discover"], 0)
+        self.assertEqual(called["fetch_ips"], [])
+
+        # 2. After 30-min offline window expires: discovers fresh IP without probing old .53
+        new_state, merged, _ = poll_printer(
+            env=env,
+            state=state,
+            now=1000.0 + OFFLINE_CACHE_SECONDS + 1,
+            discover_fn=fake_discover,
+            fetch_fn=fake_fetch,
+        )
+        self.assertIsNotNone(merged)
+        self.assertEqual(called["discover"], 1)
+        self.assertEqual(called["fetch_ips"], ["192.168.86.27"])
+        self.assertEqual(new_state["offline_since"], 0.0)
+        self.assertEqual(new_state["discovered_ip"], "192.168.86.27")
+
+        # 3. Going offline clears discovered_ip and starts a fresh 30-min offline_since window
+        def fail_discover(_serial):
+            return None, None
+
+        def fail_fetch(**_kwargs):
+            return None, 0.0
+
+        off_state, merged_off, _ = poll_printer(
+            env=env,
+            state=new_state,
+            now=5000.0,
+            discover_fn=fail_discover,
+            fetch_fn=fail_fetch,
+        )
+        self.assertIsNone(merged_off)
+        self.assertEqual(off_state["offline_since"], 5000.0)
+        self.assertEqual(off_state["discovered_ip"], "")
+
 
 if __name__ == "__main__":
     unittest.main()
