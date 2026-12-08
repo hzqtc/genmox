@@ -1,10 +1,13 @@
-"""LAN SSDP auto-discovery for Bambu Lab printers (UDP port 2021)."""
+"""LAN SSDP auto-discovery (UDP 2021) with TCP 8883 fallback for Bambu Lab printers."""
 
 from __future__ import annotations
 
+import ipaddress
 import socket
+import ssl
 import struct
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from config import SSDP_MULTICAST_GROUP, SSDP_PORT, SSDP_TIMEOUT_SECONDS
 
@@ -20,19 +23,24 @@ def parse_ssdp_notify(payload: str) -> dict[str, str]:
     return headers
 
 
-def discover_printer(
+def _local_lan_ip() -> str | None:
+    """Return the active outbound LAN IPv4 address without sending any packets."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("192.0.2.1", 80))
+        ip = sock.getsockname()[0]
+        return ip if ip and not ip.startswith("127.") else None
+    except OSError:
+        return None
+    finally:
+        sock.close()
+
+
+def _discover_via_ssdp(
     serial: str,
     timeout: float = SSDP_TIMEOUT_SECONDS,
 ) -> tuple[str | None, str | None]:
-    """Listen on UDP 2021 for a Bambu SSDP NOTIFY packet matching `serial`.
-
-    Bambu printers broadcast a NOTIFY packet roughly every 5 seconds containing:
-      - `USN`: printer serial number
-      - `Location`: current LAN IP address
-      - `DevName.bambu.com`: friendly printer name
-
-    Returns `(ip, dev_name)` if found within `timeout` seconds, else `(None, None)`.
-    """
+    """Listen on UDP 2021 for a Bambu SSDP NOTIFY packet matching `serial`."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     try:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -40,14 +48,12 @@ def discover_printer(
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
         sock.bind(("", SSDP_PORT))
 
-        # Join the SSDP multicast group so packets reach us on Wi-Fi/Ethernet.
-        mreq = struct.pack(
-            "4sl", socket.inet_aton(SSDP_MULTICAST_GROUP), socket.INADDR_ANY
-        )
+        local_ip = _local_lan_ip()
+        iface_bytes = socket.inet_aton(local_ip) if local_ip else struct.pack("=L", socket.INADDR_ANY)
+        mreq = struct.pack("4s4s", socket.inet_aton(SSDP_MULTICAST_GROUP), iface_bytes)
         try:
             sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
         except OSError:
-            # Proceed anyway; some setups deliver broadcasts without multicast join.
             pass
 
         deadline = time.time() + timeout
@@ -76,3 +82,60 @@ def discover_printer(
         sock.close()
 
     return None, None
+
+
+def _probe_bambu_tls(ip: str, port: int, target_serial: str, timeout: float = 0.8) -> tuple[str, bool] | None:
+    """Return `(ip, serial_matched)` if `ip:port` accepts a TLS connection."""
+    try:
+        with socket.create_connection((ip, port), timeout=timeout) as raw_sock:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            with ctx.wrap_socket(raw_sock, server_hostname=ip) as tls_sock:
+                cert_der = tls_sock.getpeercert(binary_form=True) or b""
+                matched = target_serial.encode("ascii", errors="ignore") in cert_der
+                return ip, matched
+    except OSError:
+        return None
+
+
+def _discover_via_lan_scan(
+    serial: str,
+    port: int = 8883,
+    timeout: float = 0.8,
+) -> tuple[str | None, str | None]:
+    """Fallback LAN `/24` scan on TCP 8883 (works even when Bambu Studio holds UDP 2021)."""
+    local_ip = _local_lan_ip()
+    if not local_ip:
+        return None, None
+    try:
+        net = ipaddress.ip_network(f"{local_ip}/24", strict=False)
+    except ValueError:
+        return None, None
+
+    target_serial = serial.strip().upper()
+    candidates = [str(host) for host in net.hosts() if str(host) != local_ip]
+
+    fallback_ip: str | None = None
+    with ThreadPoolExecutor(max_workers=64) as pool:
+        for res in pool.map(lambda ip: _probe_bambu_tls(ip, port, target_serial, timeout), candidates):
+            if res is None:
+                continue
+            ip, matched = res
+            if matched:
+                return ip, None
+            if fallback_ip is None:
+                fallback_ip = ip
+
+    return fallback_ip, None
+
+
+def discover_printer(
+    serial: str,
+    timeout: float = SSDP_TIMEOUT_SECONDS,
+) -> tuple[str | None, str | None]:
+    """Discover a Bambu printer's LAN IP via SSDP (UDP 2021), falling back to a LAN TCP 8883 scan."""
+    ip, name = _discover_via_ssdp(serial, timeout=timeout)
+    if ip:
+        return ip, name
+    return _discover_via_lan_scan(serial)
