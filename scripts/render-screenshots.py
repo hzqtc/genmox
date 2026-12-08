@@ -490,6 +490,73 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
             },
             "width": 390,
         },
+        "sysinfo": {
+            "payload": {
+                "imagesymbol": "gauge.with.dots.needle.33percent",
+                "text": "",
+                "menus": [
+                    {"text": "System", "sectionheader": True},
+                    {
+                        "text": "CPU",
+                        "subtext": "Load 2.14 / 2.40 / 2.08 · 10 cores",
+                        "badge": "18%",
+                        "imagecolor": "#66CC99",
+                    },
+                    {
+                        "text": "Memory",
+                        "subtext": "11.2 GB / 16.0 GB · Swap 256 MB",
+                        "badge": "70%",
+                        "imagecolor": "#F59E0B",
+                    },
+                    {
+                        "text": "Disk (/)",
+                        "subtext": "142.8 GB free of 500.0 GB",
+                        "badge": "71%",
+                        "imagecolor": "#66CC99",
+                    },
+                    {"text": "Uptime", "badge": "14d 6h"},
+                    {"text": "-"},
+                    {"text": "Network", "sectionheader": True},
+                    {
+                        "text": "en0 · 192.168.1.42",
+                        "subtext": "↓ 1.4 MB/s  ↑ 182 KB/s",
+                        "submenus": [{"text": "Copy local IP"}],
+                    },
+                    {"text": "-"},
+                    {"text": "Top CPU", "sectionheader": True},
+                    {
+                        "text": "WindowServer",
+                        "subtext": "PID 384 · 412.0 MB",
+                        "badge": "14.2%",
+                        "submenus": [{"text": "Copy PID"}],
+                    },
+                    {
+                        "text": "Google Chrome",
+                        "subtext": "PID 1842 · 1.8 GB",
+                        "badge": "9.6%",
+                        "submenus": [{"text": "Copy PID"}],
+                    },
+                    {"text": "-"},
+                    {"text": "Top Memory", "sectionheader": True},
+                    {
+                        "text": "Google Chrome",
+                        "subtext": "PID 1842 · 9.6% CPU",
+                        "badge": "1.8 GB",
+                        "submenus": [{"text": "Copy PID"}],
+                    },
+                    {
+                        "text": "Xcode",
+                        "subtext": "PID 4120 · 2.1% CPU",
+                        "badge": "1.2 GB",
+                        "submenus": [{"text": "Copy PID"}],
+                    },
+                    {"text": "-"},
+                    {"text": "Open Activity Monitor", "click": "open"},
+                    {"text": "Open System Settings", "click": "open"},
+                ],
+            },
+            "width": 340,
+        },
         "tailscale": {
             "payload": {
                 "imagesymbol": "network",

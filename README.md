@@ -65,6 +65,14 @@ GenMoX is a lightweight, scriptable menu bar monitor for macOS. Instead of runni
       <img src="screenshots/world-clock.png" alt="World clock monitor"/>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong><a href="monitors/sysinfo/main.py">System Vitals</a></strong><br/>
+      Quiet icon-only monitor (alerts when CPU/RAM/disk spikes) with load, memory/swap, disk, battery, network throughput, and top CPU/memory processes.<br/><br/>
+      <img src="screenshots/sysinfo.png" alt="System vitals monitor"/>
+    </td>
+    <td width="50%" valign="top"></td>
+  </tr>
 </table>
 
 ## Build & Install

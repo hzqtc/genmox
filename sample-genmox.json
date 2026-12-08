@@ -52,8 +52,9 @@
     "interval": 30
   },
   {
-    "name": "System info",
-    "command": "/path/to/monitors/sysinfo/sysinfo.sh",
+    "name": "System vitals",
+    "command": "/opt/homebrew/bin/python3",
+    "args": ["/path/to/monitors/sysinfo/main.py"],
     "interval": 5
   },
   {
