@@ -84,25 +84,33 @@ def _discover_via_ssdp(
     return None, None
 
 
-def _probe_bambu_tls(ip: str, port: int, target_serial: str, timeout: float = 0.8) -> tuple[str, bool] | None:
-    """Return `(ip, serial_matched)` if `ip:port` accepts a TLS connection."""
+def _tcp_port_open(ip: str, port: int, timeout: float = 1.0) -> str | None:
+    try:
+        with socket.create_connection((ip, port), timeout=timeout):
+            return ip
+    except OSError:
+        return None
+
+
+def _tls_cert_matches_serial(ip: str, port: int, target_serial: str, timeout: float = 3.0) -> bool:
+    """Verify the self-signed Bambu TLS certificate contains `target_serial`."""
     try:
         with socket.create_connection((ip, port), timeout=timeout) as raw_sock:
+            raw_sock.settimeout(timeout)
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
             with ctx.wrap_socket(raw_sock, server_hostname=ip) as tls_sock:
                 cert_der = tls_sock.getpeercert(binary_form=True) or b""
-                matched = target_serial.encode("ascii", errors="ignore") in cert_der
-                return ip, matched
+                return target_serial.encode("ascii", errors="ignore") in cert_der
     except OSError:
-        return None
+        return False
 
 
 def _discover_via_lan_scan(
     serial: str,
     port: int = 8883,
-    timeout: float = 0.8,
+    tcp_timeout: float = 1.0,
 ) -> tuple[str | None, str | None]:
     """Fallback LAN `/24` scan on TCP 8883 (works even when Bambu Studio holds UDP 2021)."""
     local_ip = _local_lan_ip()
@@ -113,21 +121,19 @@ def _discover_via_lan_scan(
     except ValueError:
         return None, None
 
-    target_serial = serial.strip().upper()
     candidates = [str(host) for host in net.hosts() if str(host) != local_ip]
-
-    fallback_ip: str | None = None
     with ThreadPoolExecutor(max_workers=64) as pool:
-        for res in pool.map(lambda ip: _probe_bambu_tls(ip, port, target_serial, timeout), candidates):
-            if res is None:
-                continue
-            ip, matched = res
-            if matched:
-                return ip, None
-            if fallback_ip is None:
-                fallback_ip = ip
+        open_ips = [ip for ip in pool.map(lambda ip: _tcp_port_open(ip, port, tcp_timeout), candidates) if ip]
 
-    return fallback_ip, None
+    if not open_ips:
+        return None, None
+
+    target_serial = serial.strip().upper()
+    for ip in open_ips:
+        if _tls_cert_matches_serial(ip, port, target_serial):
+            return ip, None
+
+    return open_ips[0], None
 
 
 def discover_printer(
