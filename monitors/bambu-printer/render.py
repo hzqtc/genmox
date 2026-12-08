@@ -311,17 +311,12 @@ def build_output(
         menus.append({"text": "-"})
         menus.append({"text": f"Speed: {spd}"})
 
-    # Quick actions
-    action_items: list[dict[str, Any]] = []
+    # Quick action to launch Bambu Studio if installed
     if Path("/Applications/BambuStudio.app").exists():
-        action_items.append(
+        menus.append({"text": "-"})
+        menus.append(
             {"text": "Open Bambu Studio", "click": ["/usr/bin/open", "-a", "BambuStudio"]}
         )
-    if script_path:
-        action_items.append(_rediscover_item(script_path))
-    if action_items:
-        menus.append({"text": "-"})
-        menus.extend(action_items)
 
     return {
         "imagesymbol": symbol,
