@@ -1,7 +1,6 @@
 import unittest
 
 from config import deep_merge_print
-from discovery import parse_ssdp_notify
 from render import (
     build_output,
     clean_job_name,
@@ -114,19 +113,6 @@ class TestBambuPrinterMonitor(unittest.TestCase):
         self.assertEqual(out["menus"][-1]["click"][2], "--rediscover")
         self.assertTrue(out["menus"][-1]["refresh"])
 
-    def test_parse_ssdp_notify(self):
-        packet = (
-            "NOTIFY * HTTP/1.1\r\n"
-            "HOST: 239.255.255.250:1900\r\n"
-            "Location: 192.168.86.53\r\n"
-            "USN: 03900D572401691\r\n"
-            "DevName.bambu.com: Bambu A1\r\n"
-        )
-        headers = parse_ssdp_notify(packet)
-        self.assertEqual(headers["location"], "192.168.86.53")
-        self.assertEqual(headers["usn"], "03900D572401691")
-        self.assertEqual(headers["devname.bambu.com"], "Bambu A1")
-
     def test_fetch_printer_report_fails_fast_on_closed_port(self):
         from mqtt_client import fetch_printer_report
 
@@ -153,7 +139,7 @@ class TestBambuPrinterMonitor(unittest.TestCase):
 
         def fake_discover(_serial):
             called["discover"] += 1
-            return "192.168.86.27", "Bambu A1"
+            return "192.168.86.27"
 
         def fake_fetch(**kwargs):
             called["fetch_ips"].append(kwargs["ip"])
@@ -191,7 +177,7 @@ class TestBambuPrinterMonitor(unittest.TestCase):
 
         # 3. Going offline clears discovered_ip and starts a fresh 30-min offline_since window
         def fail_discover(_serial):
-            return None, None
+            return None
 
         def fail_fetch(**_kwargs):
             return None, 0.0

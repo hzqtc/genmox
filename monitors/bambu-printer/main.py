@@ -65,10 +65,7 @@ def poll_printer(
     active_ip = explicit_ip
 
     if need_fresh_discovery:
-        found_ip, found_name = discover_fn(serial)
-        if found_name:
-            discovered_name = found_name
-            printer_name = env.get("BAMBU_NAME") or found_name
+        found_ip = discover_fn(serial)
         if found_ip:
             active_ip = found_ip
             merged_print, new_pushall = fetch_fn(
@@ -94,10 +91,7 @@ def poll_printer(
         # If the previously-working IP stopped responding, try one fresh LAN discovery
         # right away in case DHCP reassigned the IP while online.
         if merged_print is None and not explicit_ip:
-            found_ip, found_name = discover_fn(serial)
-            if found_name:
-                discovered_name = found_name
-                printer_name = env.get("BAMBU_NAME") or found_name
+            found_ip = discover_fn(serial)
             if found_ip and found_ip != active_ip:
                 active_ip = found_ip
                 merged_print, new_pushall = fetch_fn(

@@ -16,10 +16,6 @@ PUSHALL_INTERVAL_SECONDS = 300
 DEFAULT_MQTT_TIMEOUT_SECONDS = 5.0
 TCP_PROBE_TIMEOUT_SECONDS = 1.0
 
-# Bambu LAN SSDP discovery broadcasts NOTIFY packets on UDP 2021 (not standard 1900).
-SSDP_MULTICAST_GROUP = "239.255.255.250"
-SSDP_PORT = 2021
-SSDP_TIMEOUT_SECONDS = 6.0
 # Once offline, cache offline status for 30 minutes before re-discovering on LAN.
 OFFLINE_CACHE_SECONDS = 1800
 

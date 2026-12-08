@@ -13,7 +13,7 @@ GenMoX is a lightweight, scriptable menu bar monitor for macOS. Instead of runni
     </td>
     <td width="50%" valign="top">
       <strong><a href="monitors/bambu-printer/main.py">Bambu Lab Printer</a></strong><br/>
-      Live LAN MQTTS print progress, layers, ETA, temperatures, AMS filaments, SSDP auto-discovery, and status notifications.<br/><br/>
+      Live LAN MQTTS print progress, layers, ETA, temperatures, AMS filaments, LAN auto-discovery, and status notifications.<br/><br/>
       <img src="screenshots/bambu-printer.png" alt="Bambu Lab printer monitor"/>
     </td>
   </tr>
@@ -201,7 +201,7 @@ Combines [Ship24](https://www.ship24.com/) (UPS, USPS, FedEx, OnTrac, DHL) with 
    ```
 
 ### Bambu Lab Printer ([monitors/bambu-printer](monitors/bambu-printer))
-Connects over local LAN MQTTS (port `8883`) and auto-discovers the printer's LAN IP and name via SSDP (UDP `2021`):
+Connects over local LAN MQTTS (port `8883`) and auto-discovers the printer's LAN IP via TCP `8883` + TLS certificate serial matching:
 
 1. On your printer screen, note the **Access Code** (**Settings → LAN Only Mode** / **WLAN**) and **Serial Number** (**Settings → Device**).
 2. Create `monitors/bambu-printer/.env` (gitignored):
@@ -209,7 +209,7 @@ Connects over local LAN MQTTS (port `8883`) and auto-discovers the printer's LAN
    BAMBU_SERIAL="01P00A123456789"
    BAMBU_ACCESS_CODE="12345678"
    ```
-   Optionally set `BAMBU_IP` and `BAMBU_NAME` to skip SSDP discovery.
+   Optionally set `BAMBU_IP` and `BAMBU_NAME` to pin the IP or display name.
 
 ### Stock Prices ([monitors/stock-price](monitors/stock-price))
 Save a free [Finnhub](https://finnhub.io/) API key to `monitors/stock-price/.finnhub-key` (gitignored) and pass ticker symbols as `args` in `~/.config/genmox.json`.
