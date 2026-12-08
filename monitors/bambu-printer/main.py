@@ -138,20 +138,18 @@ def poll_printer(
 
 def main() -> None:
     script_path = str(Path(__file__).resolve())
-    if "--rediscover" in sys.argv:
-        state = load_state()
-        state["offline_since"] = 0.0
-        state["last_pushall"] = 0.0
-        state["discovered_ip"] = ""
-        save_state(state)
-        return
-
     env = load_env()
     if not env.get("BAMBU_SERIAL") or not env.get("BAMBU_ACCESS_CODE"):
         print(json.dumps(build_config_error_output()))
         return
 
     state = load_state()
+    if "--rediscover" in sys.argv:
+        state["offline_since"] = 0.0
+        state["last_pushall"] = 0.0
+        state["discovered_ip"] = ""
+        save_state(state)
+
     new_state, merged_print, printer_name = poll_printer(
         env=env,
         state=state,
