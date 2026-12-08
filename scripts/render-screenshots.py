@@ -579,7 +579,6 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                     },
                     {"text": "-"},
                     {"text": "Open Activity Monitor", "click": "open"},
-                    {"text": "Open System Settings", "click": "open"},
                 ],
             },
             "width": 340,

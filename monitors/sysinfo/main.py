@@ -443,7 +443,6 @@ def build_output(
         [
             {"text": "-"},
             {"text": "Open Activity Monitor", "click": ["/usr/bin/open", "-a", "Activity Monitor"]},
-            {"text": "Open System Settings", "click": ["/usr/bin/open", "x-apple.systempreferences:"]},
         ]
     )
 
