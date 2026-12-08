@@ -224,12 +224,10 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                     {
                         "text": "今天是：丙午年 十月廿七",
                         "subtext": "马年 · 己亥月 · 甲寅日",
-                        "click": "open",
                     },
                     {
                         "text": "当前时辰：亥时 (21:00–23:00)",
                         "subtext": "人定 · 亥时二刻",
-                        "click": "open",
                     },
                     {
                         "text": "月相：残月 (14%)",

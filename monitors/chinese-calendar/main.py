@@ -173,12 +173,10 @@ def main():
             {
                 "text": f"今天是：{lunar_year}年 {lunar_month}月{lunar_day}",
                 "subtext": f"{zodiac}年 · {gz_month}月 · {gz_day}日",
-                "click": ["/usr/bin/open", wiki_url(f"{lunar_month}月{lunar_day}")],
             },
             {
                 "text": f"当前时辰：{shichen_char}时 ({shichen_range})",
                 "subtext": f"{shichen_alias} · {shichen}",
-                "click": ["/usr/bin/open", wiki_url(f"{shichen_char}时")],
             },
             {
                 "text": f"月相：{moon['name']} ({moon['illumination']}%)",
