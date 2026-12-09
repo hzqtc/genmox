@@ -82,6 +82,15 @@ add_json=$("$mpc" lsdir | jq -R -s \
     })
   )')
 
+# Build "Load Playlist" submenu items if any saved playlists exist
+saved_playlists_json=$("$mpc" lsplaylists 2>/dev/null | jq -R -s \
+  --arg mpc "$mpc" \
+  'split("\n") | map(select(length > 0)) | map({
+    click: ["/bin/sh", "-c", ($mpc + " clear && " + $mpc + " load \"$1\" && " + $mpc + " play"), "_", .],
+    text: .,
+    refresh: true
+  })')
+
 repeat=false
 if echo "$mpd_status" | grep -Eoq "repeat: on"; then
   repeat=true
@@ -115,6 +124,7 @@ jq -n \
   --arg pos_label "Playlist Position: $current_pos/$playlist_len" \
   --argjson playlist "$playlist_json" \
   --argjson add_tracks "$add_json" \
+  --argjson saved_playlists "$saved_playlists_json" \
   --argjson repeat "$repeat" \
   --argjson random "$random" \
   --argjson single "$single" \
@@ -131,21 +141,36 @@ jq -n \
         [{click: [$mpc, "play"], text: "Play", keyboard: "p", refresh: true}]
       else
         [
-          {click: [$mpc, "toggle"], text: "Toggle", keyboard: "t", refresh: true},
+          {click: [$mpc, "toggle"], text: (if $status == "playing" then "Pause" else "Play" end), keyboard: "t", refresh: true},
           {click: [$mpc, "stop"], text: "Stop", keyboard: "s", refresh: true},
           {click: [$mpc, "next"], text: "Next Track", keyboard: "n", refresh: true},
           {click: [$mpc, "prev"], text: "Previous Track", keyboard: "p", refresh: true},
-          {text: "-"},
-          {click: [$mpc, "seek", "+5"], text: "Fast Forward 5s", keyboard: "f", refresh: true},
-          {click: [$mpc, "seek", "-5"], text: "Rewind 5s", keyboard: "b", refresh: true},
-          {click: [$mpc, "seek", "+10"], text: "Fast Forward 10s", refresh: true},
-          {click: [$mpc, "seek", "-10"], text: "Rewind 10s", refresh: true}
+          {
+            text: "Seek",
+            submenus: [
+              {click: [$mpc, "seek", "+5"], text: "Forward 5s", keyboard: "f", refresh: true},
+              {click: [$mpc, "seek", "-5"], text: "Rewind 5s", keyboard: "b", refresh: true},
+              {text: "-"},
+              {click: [$mpc, "seek", "+10"], text: "Forward 10s", refresh: true},
+              {click: [$mpc, "seek", "-10"], text: "Rewind 10s", refresh: true},
+              {text: "-"},
+              {click: [$mpc, "seek", "+30"], text: "Forward 30s", refresh: true},
+              {click: [$mpc, "seek", "-30"], text: "Rewind 30s", refresh: true}
+            ]
+          }
         ]
       end
     ) + [
       {text: "-"},
       {click: [$mpc, "update"], text: "Update Database"},
-      {text: "Add Tracks", submenus: $add_tracks},
+      {text: "Add Tracks", submenus: $add_tracks}
+    ] + (
+      if ($saved_playlists | length) > 0 then
+        [{text: "Load Playlist", submenus: $saved_playlists}]
+      else
+        []
+      end
+    ) + [
       {click: [$mpc, "clear"], text: "Clear Playlist", refresh: true},
       {text: "-"},
       {click: [$mpc, "shuffle"], text: "Shuffle Playlist", refresh: true},
