@@ -17,8 +17,7 @@ fi
 restart_cmd="${brew:-/opt/homebrew/bin/brew} services restart mpd"
 
 # -f "%file%" asks MPC to return file name of the current track
-mpd_status=$("$mpc" status -f "%file%" 2>&1)
-if echo "$mpd_status" | grep -iq "error:"; then
+if ! mpd_status=$("$mpc" status -f "%file%" 2>&1); then
   jq -n \
     --arg restart "$restart_cmd" \
     '{
@@ -36,7 +35,7 @@ if [[ "$mpd_status" =~ \[(playing|paused)\] ]]; then
   status="${BASH_REMATCH[1]}"
   title=$(echo "$mpd_status" | head -n 1)
   title=${title%.*}   # remove file name extension
-  title=${title#*/}   # remove directory
+  title=${title##*/}  # remove directory path
   title=${title#* - } # remove Artist ("<artist> - <song>")
   progress=$(echo "$mpd_status" | grep -Eo "[0-9]+:[0-9]{2}(:[0-9]{2})?/[0-9]+:[0-9]{2}(:[0-9]{2})?" || true)
   menu_text="$title $progress"
@@ -60,7 +59,8 @@ playlist_json=$("$mpc" playlist -f $'%position%\t%file%' | jq -R -s \
     split("\t") | {
       click: [$mpc, "play", .[0]],
       text: ((.[1] // "") | sub("\\.[^./]+$"; "")),
-      checked: (.[0] == $cur)
+      checked: (.[0] == $cur),
+      refresh: true
     }
   )')
 playlist_len=$(echo "$playlist_json" | jq 'length')
@@ -68,10 +68,11 @@ playlist_len=$(echo "$playlist_json" | jq 'length')
 # Build "Add Tracks" submenu items in a single jq invocation
 add_json=$("$mpc" lsdir | jq -R -s \
   --arg mpc "$mpc" \
-  '[{click: [$mpc, "add", "/"], text: "Add /"}] + (
+  '[{click: [$mpc, "add", "/"], text: "Add /", refresh: true}] + (
     split("\n") | map(select(length > 0)) | map({
       click: [$mpc, "add", .],
-      text: ("Add " + .)
+      text: ("Add " + .),
+      refresh: true
     })
   )')
 
@@ -117,10 +118,10 @@ jq -n \
           {click: [$mpc, "next"], text: "Next Track", keyboard: "n", refresh: true},
           {click: [$mpc, "prev"], text: "Previous Track", keyboard: "p", refresh: true},
           {text: "-"},
-          {click: [$mpc, "seek", "+5"], text: "Fast Forward 5s", keyboard: "f"},
-          {click: [$mpc, "seek", "-5"], text: "Rewind 5s", keyboard: "r"},
-          {click: [$mpc, "seek", "+10"], text: "Fast Forward 10s"},
-          {click: [$mpc, "seek", "-10"], text: "Rewind 10s"}
+          {click: [$mpc, "seek", "+5"], text: "Fast Forward 5s", keyboard: "f", refresh: true},
+          {click: [$mpc, "seek", "-5"], text: "Rewind 5s", keyboard: "b", refresh: true},
+          {click: [$mpc, "seek", "+10"], text: "Fast Forward 10s", refresh: true},
+          {click: [$mpc, "seek", "-10"], text: "Rewind 10s", refresh: true}
         ]
       end
     ) + [
@@ -129,7 +130,7 @@ jq -n \
       {text: "Add Tracks", submenus: $add_tracks},
       {click: [$mpc, "clear"], text: "Clear Playlist", refresh: true},
       {text: "-"},
-      {click: [$mpc, "shuffle"], text: "Shuffle Playlist"},
+      {click: [$mpc, "shuffle"], text: "Shuffle Playlist", refresh: true},
       {click: [$mpc, "repeat"], text: "Repeat Mode", checked: $repeat, refresh: true},
       {click: [$mpc, "single"], text: "Single Mode", checked: $single, refresh: true},
       {text: "-"},
