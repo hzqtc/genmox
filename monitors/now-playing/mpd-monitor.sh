@@ -86,9 +86,17 @@ repeat=false
 if echo "$mpd_status" | grep -Eoq "repeat: on"; then
   repeat=true
 fi
+random=false
+if echo "$mpd_status" | grep -Eoq "random: on"; then
+  random=true
+fi
 single=false
 if echo "$mpd_status" | grep -Eoq "single: on"; then
   single=true
+fi
+volume=""
+if [[ "$mpd_status" =~ volume:[[:space:]]*([0-9]+)% ]]; then
+  volume="${BASH_REMATCH[1]}"
 fi
 
 case "$status" in
@@ -108,7 +116,9 @@ jq -n \
   --argjson playlist "$playlist_json" \
   --argjson add_tracks "$add_json" \
   --argjson repeat "$repeat" \
+  --argjson random "$random" \
   --argjson single "$single" \
+  --arg volume "$volume" \
   '{
     imagesymbol: $image_symbol,
     text: $menu_text,
@@ -140,7 +150,30 @@ jq -n \
       {text: "-"},
       {click: [$mpc, "shuffle"], text: "Shuffle Playlist", refresh: true},
       {click: [$mpc, "repeat"], text: "Repeat Mode", checked: $repeat, refresh: true},
-      {click: [$mpc, "single"], text: "Single Mode", checked: $single, refresh: true},
+      {click: [$mpc, "random"], text: "Random Mode", checked: $random, refresh: true},
+      {click: [$mpc, "single"], text: "Single Mode", checked: $single, refresh: true}
+    ] + (
+      if $volume != "" then
+        [
+          {
+            text: "Volume",
+            badge: ($volume + "%"),
+            submenus: [
+              {click: [$mpc, "volume", "+10"], text: "Volume +10%", refresh: true},
+              {click: [$mpc, "volume", "-10"], text: "Volume -10%", refresh: true},
+              {text: "-"},
+              {click: [$mpc, "volume", "100"], text: "100%", checked: ($volume == "100"), refresh: true},
+              {click: [$mpc, "volume", "75"], text: "75%", checked: ($volume == "75"), refresh: true},
+              {click: [$mpc, "volume", "50"], text: "50%", checked: ($volume == "50"), refresh: true},
+              {click: [$mpc, "volume", "25"], text: "25%", checked: ($volume == "25"), refresh: true},
+              {click: [$mpc, "volume", "0"], text: "Mute (0%)", checked: ($volume == "0"), refresh: true}
+            ]
+          }
+        ]
+      else
+        []
+      end
+    ) + [
       {text: "-"},
       {click: $restart, text: "Restart MPD", keyboard: "d", refresh: true}
     ])
