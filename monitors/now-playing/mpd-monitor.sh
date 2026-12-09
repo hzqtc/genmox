@@ -38,7 +38,12 @@ if [[ "$mpd_status" =~ \[(playing|paused)\] ]]; then
   title=${title##*/}  # remove directory path
   title=${title#* - } # remove Artist ("<artist> - <song>")
   progress=$(echo "$mpd_status" | grep -Eo "[0-9]+:[0-9]{2}(:[0-9]{2})?/[0-9]+:[0-9]{2}(:[0-9]{2})?" || true)
-  menu_text="$title $progress"
+  short_title="$title"
+  if ((${#short_title} > 24)); then
+    short_title="${short_title:0:23}…"
+  fi
+  menu_text="$short_title $progress"
+  tooltip="$title${progress:+ ($progress)}"
 
   # Current track position in playlist
   current_pos=$(echo "$mpd_status" | grep -Eo "#[0-9]+/[0-9]+" || true)
@@ -47,7 +52,8 @@ if [[ "$mpd_status" =~ \[(playing|paused)\] ]]; then
   current_pos=${current_pos:-0}
 else
   status="stopped"
-  menu_text="MPD Stopped"
+  menu_text=""
+  tooltip="MPD: Stopped"
   current_pos=0
 fi
 
@@ -94,6 +100,7 @@ esac
 jq -n \
   --arg image_symbol "$image_symbol" \
   --arg menu_text "$menu_text" \
+  --arg tooltip "$tooltip" \
   --arg status "$status" \
   --arg mpc "$mpc" \
   --arg restart "$restart_cmd" \
@@ -105,6 +112,7 @@ jq -n \
   '{
     imagesymbol: $image_symbol,
     text: $menu_text,
+    tooltip: $tooltip,
     menus: ([
       {text: $pos_label, submenus: $playlist},
       {text: "-"}
