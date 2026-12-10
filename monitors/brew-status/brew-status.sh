@@ -88,24 +88,22 @@ footer_menus=$(jq -n \
       "\($running)/\($total)"
     end) as $svc_badge |
     [{
-      text: "Services",
-      badge: $svc_badge,
+      text: ("Services (" + $svc_badge + ")"),
       submenus: [
         $services[] | . as $s |
         (if $s.status == "started" then
-          {imagesymbol: "circle.fill", imagecolor: "#22C55E", badge: "running"}
+          {imagesymbol: "circle.fill", imagecolor: "#22C55E", state: "running"}
         elif $s.status == "error" then
-          {imagesymbol: "exclamationmark.circle.fill", imagecolor: "#EF4444", badge: (if $s.exit_code != null then "error (\($s.exit_code))" else "error" end)}
+          {imagesymbol: "exclamationmark.circle.fill", imagecolor: "#EF4444", state: (if $s.exit_code != null then "error (\($s.exit_code))" else "error" end)}
         elif ($s.status == "none" or $s.status == "stopped") then
-          {imagesymbol: "circle", imagecolor: "#9CA3AF", badge: "stopped"}
+          {imagesymbol: "circle", imagecolor: "#9CA3AF", state: "stopped"}
         else
-          {imagesymbol: "circle.dashed", imagecolor: "#F59E0B", badge: ($s.status // "unknown")}
+          {imagesymbol: "circle.dashed", imagecolor: "#F59E0B", state: ($s.status // "unknown")}
         end) as $meta |
         {
-          text: $s.name,
+          text: ($s.name + " (" + $meta.state + ")"),
           imagesymbol: $meta.imagesymbol,
           imagecolor: $meta.imagecolor,
-          badge: $meta.badge,
           submenus: (
             if $s.user == "root" then (
               if $s.status == "started" then [
@@ -128,7 +126,7 @@ footer_menus=$(jq -n \
     }]
   else [] end) as $service_menus |
   [{text: "-"}] + $service_menus + [
-    ({text: "Clean up", click: $cleanup} + (if $cache_size != "" then {badge: $cache_size} else {} end))
+    {text: (if $cache_size != "" then "Clean up (" + $cache_size + ")" else "Clean up" end), click: $cleanup}
   ]')
 
 if ((count == 0)); then

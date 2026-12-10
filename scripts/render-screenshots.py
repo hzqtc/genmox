@@ -215,24 +215,21 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                     },
                     {"text": "-"},
                     {
-                        "text": "Services",
-                        "badge": "1/2",
+                        "text": "Services (1/2)",
                         "submenus": [
                             {
-                                "text": "mpd",
+                                "text": "mpd (running)",
                                 "imagesymbol": "circle.fill",
                                 "imagecolor": "#22C55E",
-                                "badge": "running",
                             },
                             {
-                                "text": "postgresql@17",
+                                "text": "postgresql@17 (stopped)",
                                 "imagesymbol": "circle",
                                 "imagecolor": "#9CA3AF",
-                                "badge": "stopped",
                             },
                         ],
                     },
-                    {"text": "Clean up", "badge": "184M", "click": "cleanup"},
+                    {"text": "Clean up (184M)", "click": "cleanup"},
                 ],
             },
             "open_submenu": 12,
