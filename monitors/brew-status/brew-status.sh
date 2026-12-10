@@ -48,6 +48,23 @@ if ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$services_json"; then
   services_json='[]'
 fi
 
+# Resolve real status for root LaunchDaemons (brew services reports them as "none" without sudo)
+if jq -e 'any(.[]; .user == "root" and (.status == "none" or .status == "unknown"))' >/dev/null 2>&1 <<<"$services_json"; then
+  root_statuses='{}'
+  while IFS= read -r svc_name; do
+    [[ -z "$svc_name" ]] && continue
+    ld_out=$(launchctl print "system/sh.brew.$svc_name" 2>/dev/null || launchctl print "system/homebrew.mxcl.$svc_name" 2>/dev/null)
+    if [[ -n "$ld_out" ]]; then
+      if grep -qE '^[[:space:]]*state = running$' <<<"$ld_out"; then
+        root_statuses=$(jq --arg k "$svc_name" '. + {($k): "started"}' <<<"$root_statuses")
+      else
+        root_statuses=$(jq --arg k "$svc_name" '. + {($k): "stopped"}' <<<"$root_statuses")
+      fi
+    fi
+  done < <(jq -r '.[] | select(.user == "root" and (.status == "none" or .status == "unknown")) | .name' <<<"$services_json")
+  services_json=$(jq --argjson rs "$root_statuses" 'map(if $rs[.name] then .status = $rs[.name] else . end)' <<<"$services_json")
+fi
+
 # Cache size for Clean up badge
 cache_dir=$("$brew" --cache 2>/dev/null)
 cache_size=""
@@ -90,7 +107,15 @@ footer_menus=$(jq -n \
           imagecolor: $meta.imagecolor,
           badge: $meta.badge,
           submenus: (
-            if $s.status == "started" then [
+            if $s.user == "root" then (
+              if $s.status == "started" then [
+                {text: "Copy sudo restart", copy: ("sudo brew services restart " + $s.name)},
+                {text: "Copy sudo stop", copy: ("sudo brew services stop " + $s.name)}
+              ] else [
+                {text: "Copy sudo start", copy: ("sudo brew services start " + $s.name)},
+                {text: "Copy sudo restart", copy: ("sudo brew services restart " + $s.name)}
+              ] end
+            ) elif $s.status == "started" then [
               {text: "Restart", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "restart", $s.name], refresh: true},
               {text: "Stop", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "stop", $s.name], refresh: true}
             ] else [
@@ -144,10 +169,20 @@ pkg_menuitems=$(jq -n \
     ($old + " → " + $new) as $full |
     ($old | split(",")[0]) as $old_base |
     ($new | split(",")[0]) as $new_base |
-    (if ($old_base != $new_base) and ($old_base != $old or $new_base != $new) then
-      {badge: ($old_base + " → " + $new_base), tooltip: $full}
+    (if ($old_base != $new_base) then
+      ($old_base + " → " + $new_base)
     else
-      {badge: $full}
+      $full
+    end) as $short |
+    (if ($short | length) > 20 then
+      ("→ " + (if $old_base != $new_base then $new_base else $new end))
+    else
+      $short
+    end) as $badge |
+    (if $badge != $full then
+      {badge: $badge, tooltip: $full}
+    else
+      {badge: $badge}
     end);
   ($finfo.formulae // [] | map({(.name): .}) | add // {}) as $fmap |
   ($cinfo.casks // [] | map({(.token): .}) | add // {}) as $cmap |
