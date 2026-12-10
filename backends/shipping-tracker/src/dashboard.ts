@@ -143,6 +143,13 @@ function renderCard(s: UnifiedShipment, now: Date): string {
         `<button class="chip chip-archive" type="button" data-archive-source="${escapeHtml(s.source)}" data-archive-id="${escapeHtml(archiveId)}">Archive</button>`
       );
     }
+  } else if (s.source === "amazon") {
+    const archiveId = s.orderNumber || s.trackingNumber;
+    if (archiveId) {
+      actions.push(
+        `<button class="chip chip-delete" type="button" data-archive-source="amazon" data-archive-id="${escapeHtml(archiveId)}">Delete</button>`
+      );
+    }
   }
 
   let updatedHtml = "";
@@ -226,7 +233,7 @@ export function renderDashboardHtml(
   const sections: string[] = [];
   if (pending.length > 0) {
     sections.push(
-      `<section><h2>In Progress</h2><div class="list">${pending.map((s) => renderCard(s, now)).join("")}</div></section>`
+      `<section data-section="pending"><h2>In Progress</h2><div class="list">${pending.map((s) => renderCard(s, now)).join("")}</div></section>`
     );
   }
   if (delivered.length > 0) {
@@ -512,6 +519,10 @@ function updateSummary() {
       ? "No active packages"
       : pending + " in progress · " + delivered + " delivered";
   }
+  if (pending === 0) {
+    const sec = document.querySelector('section[data-section="pending"]');
+    if (sec) sec.remove();
+  }
   if (delivered === 0) {
     const sec = document.querySelector('section[data-section="delivered"]');
     if (sec) sec.remove();
@@ -542,8 +553,9 @@ document.addEventListener("click", async (e) => {
     const source = archiveBtn.getAttribute("data-archive-source");
     const id = archiveBtn.getAttribute("data-archive-id");
     if (!source || !id) return;
+    const origLabel = archiveBtn.textContent || "Archive";
     archiveBtn.disabled = true;
-    archiveBtn.textContent = "Archiving…";
+    archiveBtn.textContent = origLabel === "Delete" ? "Deleting…" : "Archiving…";
     try {
       const tok = getToken();
       const res = await fetch("/shipments/archive", {
@@ -560,11 +572,11 @@ document.addEventListener("click", async (e) => {
         updateSummary();
       } else {
         archiveBtn.disabled = false;
-        archiveBtn.textContent = "Archive";
+        archiveBtn.textContent = origLabel;
       }
     } catch {
       archiveBtn.disabled = false;
-      archiveBtn.textContent = "Archive";
+      archiveBtn.textContent = origLabel;
     }
     return;
   }

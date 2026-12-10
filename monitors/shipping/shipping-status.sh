@@ -168,6 +168,8 @@ jq -n \
     ] + (
       if .status == "delivered" and $archive_id != "" then
         [{text: "-"}, {text: "Archive", click: [$archive_sh, (.source // "ship24"), $archive_id], refresh: true}]
+      elif .source == "amazon" and $archive_id != "" then
+        [{text: "-"}, {text: "Delete", click: [$archive_sh, "amazon", $archive_id], refresh: true}]
       else
         []
       end
