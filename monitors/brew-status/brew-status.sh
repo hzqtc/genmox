@@ -82,17 +82,22 @@ pkg_menuitems=$(jq -n \
   ($finfo.formulae // [] | map({(.name): .}) | add // {}) as $fmap |
   ($cinfo.casks // [] | map({(.token): .}) | add // {}) as $cmap |
   [
-    ($outdated.formulae[] | . as $o | ($fmap[$o.name] // {}) as $i | {
+    $outdated.formulae[] | . as $o | ($fmap[$o.name] // {}) as $i | {
       text: $o.name,
       subtext: ($i.desc // ""),
       badge: (($o.installed_versions[-1] // "") + " → " + ($o.current_version // ""))
-    } + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end)),
-    ($outdated.casks[] | . as $o | ($cmap[$o.name] // {}) as $i | {
+    } + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end)
+  ] as $formula_items |
+  [
+    $outdated.casks[] | . as $o | ($cmap[$o.name] // {}) as $i | {
       text: $o.name,
       subtext: ($i.desc // ""),
       badge: (($o.installed_versions[-1] // "") + " → " + ($o.current_version // ""))
-    } + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end))
-  ]
+    } + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end)
+  ] as $cask_items |
+  (if ($formula_items | length) > 0 then [{text: "Formulae", sectionheader: true}] + $formula_items else [] end) +
+  (if ($formula_items | length) > 0 and ($cask_items | length) > 0 then [{text: "-"}] else [] end) +
+  (if ($cask_items | length) > 0 then [{text: "Casks", sectionheader: true}] + $cask_items else [] end)
 ')
 
 tooltip="Homebrew: $count update$( ((count == 1)) || echo s ) available"
@@ -100,10 +105,11 @@ tooltip="Homebrew: $count update$( ((count == 1)) || echo s ) available"
 jq -n \
   --arg upgrade "$brew_upgrade" \
   --arg tooltip "$tooltip" \
+  --arg count "$count" \
   --argjson pkg_menus "$pkg_menuitems" \
   '{
     imagesymbol: "mug.fill",
-    text: "",
+    text: $count,
     tooltip: $tooltip,
     menus: ([
       {click: $upgrade, text: "Upgrade all", refresh: true},
