@@ -42,18 +42,31 @@ formula_count=${#formula_names[@]}
 cask_count=${#cask_names[@]}
 count=$((formula_count + cask_count))
 
+# Cache size for Clean up badge
+cache_dir=$("$brew" --cache 2>/dev/null)
+cache_size=""
+if [[ -n "$cache_dir" && -d "$cache_dir" ]]; then
+  cache_size=$(du -sh "$cache_dir" 2>/dev/null | awk '{print $1}')
+fi
+
+footer_menus=$(jq -n \
+  --arg cleanup "$brew_cleanup" \
+  --arg cache_size "$cache_size" \
+  '[
+    {text: "-"},
+    ({text: "Clean up", click: $cleanup} + (if $cache_size != "" then {badge: $cache_size} else {} end)),
+    {text: "Check for updates", click: ["/usr/bin/true"], refresh: true}
+  ]')
+
 if ((count == 0)); then
   rm -f "$notified_file"
   jq -n \
-    --arg cleanup "$brew_cleanup" \
+    --argjson footer "$footer_menus" \
     '{
       imagesymbol: "mug",
       text: "",
       tooltip: "Homebrew: Up to date",
-      menus: [
-        {text: "Up to date"},
-        {text: "Clean up", click: $cleanup}
-      ]
+      menus: ([{text: "Up to date"}] + $footer)
     }'
   exit 0
 fi
@@ -107,14 +120,15 @@ jq -n \
   --arg tooltip "$tooltip" \
   --arg count "$count" \
   --argjson pkg_menus "$pkg_menuitems" \
+  --argjson footer "$footer_menus" \
   '{
     imagesymbol: "mug.fill",
     text: $count,
     tooltip: $tooltip,
     menus: ([
-      {click: $upgrade, text: "Upgrade all", refresh: true},
+      {click: $upgrade, text: "Upgrade all"},
       {text: "-"}
-    ] + $pkg_menus)
+    ] + $pkg_menus + $footer)
   }'
 
 pkgs=$(jq -r '(.formulae[].name), (.casks[].name)' <<<"$outdated_json")
