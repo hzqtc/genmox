@@ -42,6 +42,12 @@ formula_count=${#formula_names[@]}
 cask_count=${#cask_names[@]}
 count=$((formula_count + cask_count))
 
+# Homebrew services submenu (if any services are managed)
+services_json=$(env -u TMUX "$brew" services list --json 2>/dev/null)
+if ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$services_json"; then
+  services_json='[]'
+fi
+
 # Cache size for Clean up badge
 cache_dir=$("$brew" --cache 2>/dev/null)
 cache_size=""
@@ -50,10 +56,53 @@ if [[ -n "$cache_dir" && -d "$cache_dir" ]]; then
 fi
 
 footer_menus=$(jq -n \
+  --arg brew "$brew" \
   --arg cleanup "$brew_cleanup" \
   --arg cache_size "$cache_size" \
-  '[
-    {text: "-"},
+  --argjson services "$services_json" \
+  '
+  ($services | length) as $total |
+  (if $total > 0 then
+    ([$services[] | select(.status == "started")] | length) as $running |
+    ([$services[] | select(.status == "error")] | length) as $errored |
+    (if $errored > 0 then
+      "\($errored) error" + (if $errored == 1 then "" else "s" end)
+    else
+      "\($running)/\($total)"
+    end) as $svc_badge |
+    [{
+      text: "Services",
+      badge: $svc_badge,
+      submenus: [
+        $services[] | . as $s |
+        (if $s.status == "started" then
+          {imagesymbol: "circle.fill", imagecolor: "#22C55E", badge: "running"}
+        elif $s.status == "error" then
+          {imagesymbol: "exclamationmark.circle.fill", imagecolor: "#EF4444", badge: (if $s.exit_code != null then "error (\($s.exit_code))" else "error" end)}
+        elif ($s.status == "none" or $s.status == "stopped") then
+          {imagesymbol: "circle", imagecolor: "#9CA3AF", badge: "stopped"}
+        else
+          {imagesymbol: "circle.dashed", imagecolor: "#F59E0B", badge: ($s.status // "unknown")}
+        end) as $meta |
+        {
+          text: $s.name,
+          imagesymbol: $meta.imagesymbol,
+          imagecolor: $meta.imagecolor,
+          badge: $meta.badge,
+          submenus: (
+            if $s.status == "started" then [
+              {text: "Restart", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "restart", $s.name], refresh: true},
+              {text: "Stop", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "stop", $s.name], refresh: true}
+            ] else [
+              {text: "Start", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "start", $s.name], refresh: true},
+              {text: "Restart", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "restart", $s.name], refresh: true}
+            ] end
+          )
+        }
+      ]
+    }]
+  else [] end) as $service_menus |
+  [{text: "-"}] + $service_menus + [
     ({text: "Clean up", click: $cleanup} + (if $cache_size != "" then {badge: $cache_size} else {} end)),
     {text: "Check for updates", click: ["/usr/bin/true"], refresh: true}
   ]')
