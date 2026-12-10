@@ -165,7 +165,7 @@ pkg_menuitems=$(jq -n \
   --argjson finfo "$formula_info" \
   --argjson cinfo "$cask_info" \
   '
-  def version_fields($old; $new):
+  def pkg_item($name; $old; $new; $info):
     ($old + " → " + $new) as $full |
     ($old | split(",")[0]) as $old_base |
     ($new | split(",")[0]) as $new_base |
@@ -173,38 +173,35 @@ pkg_menuitems=$(jq -n \
       ($old_base + " → " + $new_base)
     else
       $full
-    end) as $short |
-    (if ($short | length) > 20 then
-      ("→ " + (if $old_base != $new_base then $new_base else $new end))
-    else
-      $short
-    end) as $badge |
-    (if $badge != $full then
-      {badge: $badge, tooltip: $full}
-    else
-      {badge: $badge}
-    end);
+    end) as $ver |
+    {
+      text: ($name + " (" + $ver + ")"),
+      subtext: ($info.desc // "")
+    }
+    + (if $ver != $full then {tooltip: $full} else {} end)
+    + (if ($info.homepage // "") != "" then {click: ["/usr/bin/open", $info.homepage]} else {} end);
   ($finfo.formulae // [] | map({(.name): .}) | add // {}) as $fmap |
   ($cinfo.casks // [] | map({(.token): .}) | add // {}) as $cmap |
   [
     $outdated.formulae[] | . as $o | ($fmap[$o.name] // {}) as $i |
-    ({
-      text: $o.name,
-      subtext: ($i.desc // "")
-    } + version_fields(($o.installed_versions[-1] // ""); ($o.current_version // ""))
-      + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end))
-  ] as $formula_items |
+    select($i.installed[-1].installed_on_request != false) |
+    pkg_item($o.name; ($o.installed_versions[-1] // ""); ($o.current_version // ""); $i)
+  ] as $explicit_formula_items |
+  [
+    $outdated.formulae[] | . as $o | ($fmap[$o.name] // {}) as $i |
+    select($i.installed[-1].installed_on_request == false) |
+    pkg_item($o.name; ($o.installed_versions[-1] // ""); ($o.current_version // ""); $i)
+  ] as $dep_formula_items |
   [
     $outdated.casks[] | . as $o | ($cmap[$o.name] // {}) as $i |
-    ({
-      text: $o.name,
-      subtext: ($i.desc // "")
-    } + version_fields(($o.installed_versions[-1] // ""); ($o.current_version // ""))
-      + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end))
+    pkg_item($o.name; ($o.installed_versions[-1] // ""); ($o.current_version // ""); $i)
   ] as $cask_items |
-  (if ($formula_items | length) > 0 then [{text: "Formulae", sectionheader: true}] + $formula_items else [] end) +
-  (if ($formula_items | length) > 0 and ($cask_items | length) > 0 then [{text: "-"}] else [] end) +
-  (if ($cask_items | length) > 0 then [{text: "Casks", sectionheader: true}] + $cask_items else [] end)
+  [
+    (if ($explicit_formula_items | length) > 0 then [{text: "Formulae", sectionheader: true}] + $explicit_formula_items else empty end),
+    (if ($dep_formula_items | length) > 0 then [{text: "Dependencies", sectionheader: true}] + $dep_formula_items else empty end),
+    (if ($cask_items | length) > 0 then [{text: "Casks", sectionheader: true}] + $cask_items else empty end)
+  ] |
+  reduce .[] as $section ([]; if length == 0 then $section else . + [{text: "-"}] + $section end)
 ')
 
 tooltip="Homebrew: $count update$( ((count == 1)) || echo s ) available"
