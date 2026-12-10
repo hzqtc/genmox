@@ -283,7 +283,40 @@ if [[ -f "$GITHUB_CACHE" ]] && jq -e '.repos | type == "object"' "$GITHUB_CACHE"
   gh_json=$(<"$GITHUB_CACHE")
 fi
 
-cat "$tmp_out"/*.tsv | jq -Rs --argjson gh "$gh_json" '
+GITHUB_SEEN="$CACHE_DIR/github.seen.json"
+GITHUB_SEEN_TMP="$CACHE_DIR/github.seen.json.tmp"
+seen_json='{}'
+if [[ -f "$GITHUB_SEEN" ]] && jq -e 'type == "object"' "$GITHUB_SEEN" &>/dev/null; then
+  seen_json=$(<"$GITHUB_SEEN")
+elif jq -e '(.repos | length) > 0' >/dev/null 2>&1 <<<"$gh_json"; then
+  # Establish baseline on first run so existing open PRs/issues aren't all flagged as new
+  seen_json=$(jq -c '
+    .repos | with_entries(.value |= {
+      prs: ((.prs // []) | map(.number)),
+      issues: ((.issues // []) | map(.number)),
+      pr_count: (.pr_count // 0),
+      issue_count: (.issue_count // 0)
+    })
+  ' <<<"$gh_json")
+  printf '%s' "$seen_json" >"$GITHUB_SEEN"
+fi
+
+# Prepare next seen snapshot (committed on menuopen)
+jq -c -n --argjson seen "$seen_json" --argjson gh "$gh_json" '
+  $seen * ($gh.repos | with_entries(.value |= {
+    prs: ((.prs // []) | map(.number)),
+    issues: ((.issues // []) | map(.number)),
+    pr_count: (.pr_count // 0),
+    issue_count: (.issue_count // 0)
+  }))
+' >"$GITHUB_SEEN_TMP"
+
+cat "$tmp_out"/*.tsv | jq -Rs \
+  --argjson gh "$gh_json" \
+  --argjson seen "$seen_json" \
+  --arg seen_tmp "$GITHUB_SEEN_TMP" \
+  --arg seen_file "$GITHUB_SEEN" \
+  '
   def trunc($n): if length <= $n then . else .[:$n - 1] + "…" end;
   def gh_slug($url):
     if ($url | startswith("https://github.com/")) then
@@ -303,7 +336,7 @@ cat "$tmp_out"/*.tsv | jq -Rs --argjson gh "$gh_json" '
         click: ["/usr/bin/open", $ci.url]
       } + (if ($ci.name // "") != "" then {subtext: $ci.name} else {} end)]
     end;
-  def build_submenus($url; $path; $info):
+  def build_submenus($url; $path; $info; $new_prs; $new_issues):
     (if $url != "" then [{text: (if ($url | startswith("https://github.com/")) then "Open on GitHub" else "Open Remote" end), click: ["/usr/bin/open", $url]}] else [] end)
     + [{text: "Open in Finder", click: ["/usr/bin/open", $path]}]
     + (if $info == null then [] else
@@ -316,15 +349,26 @@ cat "$tmp_out"/*.tsv | jq -Rs --argjson gh "$gh_json" '
         + [{text: ("★ " + ($info.stars | tostring) + "  ·  ⑂ " + ($info.forks | tostring))}]
         + [{text: "-"}]
         + [{text: "Pull Requests", badge: ($info.pr_count | tostring), click: ["/usr/bin/open", ($url + "/pulls")]}]
-        + (($info.prs // []) | map({
-            text: ("#" + (.number | tostring) + " " + (.title | trunc(38))),
-            click: ["/usr/bin/open", .url]
-          } + (if .draft then {badge: "Draft"} else {} end)))
+        + (($info.prs // []) | map(
+            .number as $num |
+            (($new_prs | index($num)) != null) as $is_new |
+            {
+              text: ("#" + ($num | tostring) + " " + (.title | trunc(38))),
+              click: ["/usr/bin/open", .url]
+            } + (
+              if $is_new and .draft then {badge: "New · Draft"}
+              elif $is_new then {badge: "New"}
+              elif .draft then {badge: "Draft"}
+              else {} end
+            )))
         + [{text: "Issues", badge: ($info.issue_count | tostring), click: ["/usr/bin/open", ($url + "/issues")]}]
-        + (($info.issues // []) | map({
-            text: ("#" + (.number | tostring) + " " + (.title | trunc(38))),
-            click: ["/usr/bin/open", .url]
-          }))
+        + (($info.issues // []) | map(
+            .number as $num |
+            (($new_issues | index($num)) != null) as $is_new |
+            {
+              text: ("#" + ($num | tostring) + " " + (.title | trunc(38))),
+              click: ["/usr/bin/open", .url]
+            } + (if $is_new then {badge: "New"} else {} end)))
       end);
 
   split("\n") | map(select(length > 0)) |
@@ -334,24 +378,73 @@ cat "$tmp_out"/*.tsv | jq -Rs --argjson gh "$gh_json" '
     (.[6] // "") as $path |
     (gh_slug($url)) as $slug |
     (if $slug != "" then $gh.repos[$slug] else null end) as $info |
-    {
+    (if $slug != "" then $seen[$slug] else null end) as $prev |
+    ($info != null and $info.ci != null and ($info.ci.state == "FAILURE" or $info.ci.state == "ERROR")) as $ci_fail |
+    (if $info != null and $prev != null then
+      [($info.prs // [])[] | .number as $n | select((($prev.prs // []) | index($n)) == null) | $n]
+    else [] end) as $new_prs |
+    (if $info != null and $prev != null then
+      [($info.issues // [])[] | .number as $n | select((($prev.issues // []) | index($n)) == null) | $n]
+    else [] end) as $new_issues |
+    (if $info != null and $prev != null then
+      [($new_prs | length), (($info.pr_count // 0) - ($prev.pr_count // 0))] | max
+    else 0 end) as $new_pr_count |
+    (if $info != null and $prev != null then
+      [($new_issues | length), (($info.issue_count // 0) - ($prev.issue_count // 0))] | max
+    else 0 end) as $new_issue_count |
+    ($ci_fail or $new_pr_count > 0 or $new_issue_count > 0) as $has_update |
+    ([
+      .[3],
+      (if $ci_fail then "CI failing" else empty end),
+      (if ($info.pr_count // 0) > 0 then
+        "\($info.pr_count) PR" + (if $info.pr_count == 1 then "" else "s" end)
+        + (if $new_pr_count > 0 then " (\($new_pr_count) new)" else "" end)
+      else empty end),
+      (if ($info.issue_count // 0) > 0 then
+        "\($info.issue_count) issue" + (if $info.issue_count == 1 then "" else "s" end)
+        + (if $new_issue_count > 0 then " (\($new_issue_count) new)" else "" end)
+      else empty end)
+    ] | join(" · ")) as $subtext |
+    ({
       text: .[0],
       badge: .[2],
-      subtext: .[3],
-      imagecolor: .[4],
+      subtext: $subtext,
       last_commit: ((.[5] // "0") | tonumber),
-      submenus: build_submenus($url; $path; $info)
-    }
+      has_update: $has_update,
+      ci_fail: $ci_fail,
+      submenus: build_submenus($url; $path; $info; $new_prs; $new_issues)
+    } + (
+      if $ci_fail then {imagesymbol: "xmark.circle.fill", imagecolor: "#FF6B6B"}
+      elif ($new_pr_count > 0 or $new_issue_count > 0) then {imagesymbol: "bell.badge.fill", imagecolor: "#3B82F6"}
+      else {imagecolor: .[4]} end
+    ))
   ) |
-  sort_by(-.last_commit) as $menus |
+  sort_by(-.last_commit) as $all |
+  ($all | map(select(.has_update))) as $updated |
+  ($all | map(select(.has_update | not))) as $rest |
+  ($updated | map(del(.last_commit, .has_update, .ci_fail))) as $updated_menus |
+  ($rest | map(del(.last_commit, .has_update, .ci_fail))) as $rest_menus |
+  (if ($updated_menus | length) > 0 then
+    [{text: "Updates", sectionheader: true}] + $updated_menus
+    + (if ($rest_menus | length) > 0 then [{text: "-"}, {text: "Repositories", sectionheader: true}] + $rest_menus else [] end)
+  else
+    $rest_menus
+  end) as $menus |
+  ($all | map(select(.ci_fail)) | length) as $ci_fail_count |
+  ($updated | length) as $update_count |
   {
     imagesymbol: (
-      if ($menus | all(.text | test("Up to date|No remote repo set")))
+      if ($update_count == 0) and ($all | all(.text | test("Up to date|No remote repo set")))
       then "arrow.triangle.branch"
       else "arrow.triangle.pull"
       end
     ),
     text: "",
-    menus: $menus
-  }
+    menus: $menus,
+    menuopen: ["/bin/mv", $seen_tmp, $seen_file]
+  } + (
+    if $update_count > 0 then
+      {tooltip: ("Git repos: " + ($update_count | tostring) + " project" + (if $update_count == 1 then "" else "s" end) + " with updates" + (if $ci_fail_count > 0 then " (" + ($ci_fail_count | tostring) + " CI failing)" else "" end))}
+    else {} end
+  )
 '
