@@ -21,9 +21,28 @@ fi
 
 # Update brew and check for outdated packages
 "$brew" update >/dev/null 2>&1
-pkgs=$("$brew" outdated --quiet)
+export HOMEBREW_NO_AUTO_UPDATE=1
 
-if [[ -z "$pkgs" ]]; then
+outdated_json=$("$brew" outdated --json=v2 2>/dev/null)
+if ! jq -e '.formulae and .casks' >/dev/null 2>&1 <<<"$outdated_json"; then
+  outdated_json='{"formulae":[],"casks":[]}'
+fi
+
+formula_names=()
+while IFS= read -r p; do
+  [[ -n "$p" ]] && formula_names+=("$p")
+done < <(jq -r '.formulae[].name' <<<"$outdated_json")
+
+cask_names=()
+while IFS= read -r p; do
+  [[ -n "$p" ]] && cask_names+=("$p")
+done < <(jq -r '.casks[].name' <<<"$outdated_json")
+
+formula_count=${#formula_names[@]}
+cask_count=${#cask_names[@]}
+count=$((formula_count + cask_count))
+
+if ((count == 0)); then
   rm -f "$notified_file"
   jq -n \
     --arg cleanup "$brew_cleanup" \
@@ -39,28 +58,43 @@ if [[ -z "$pkgs" ]]; then
   exit 0
 fi
 
-pkg_array=()
-while IFS= read -r p; do
-  [[ -n "$p" ]] && pkg_array+=("$p")
-done <<<"$pkgs"
+formula_info='{"formulae":[]}'
+if ((formula_count > 0)); then
+  raw_formula_info=$("$brew" info --json=v2 --formula "${formula_names[@]}" 2>/dev/null)
+  if jq -e '.formulae' >/dev/null 2>&1 <<<"$raw_formula_info"; then
+    formula_info="$raw_formula_info"
+  fi
+fi
 
-brew_info=$("$brew" info --json=v2 "${pkg_array[@]}" 2>/dev/null)
-pkg_menuitems=$(echo "$brew_info" | jq '
+cask_info='{"casks":[]}'
+if ((cask_count > 0)); then
+  raw_cask_info=$("$brew" info --json=v2 --cask "${cask_names[@]}" 2>/dev/null)
+  if jq -e '.casks' >/dev/null 2>&1 <<<"$raw_cask_info"; then
+    cask_info="$raw_cask_info"
+  fi
+fi
+
+pkg_menuitems=$(jq -n \
+  --argjson outdated "$outdated_json" \
+  --argjson finfo "$formula_info" \
+  --argjson cinfo "$cask_info" \
+  '
+  ($finfo.formulae // [] | map({(.name): .}) | add // {}) as $fmap |
+  ($cinfo.casks // [] | map({(.token): .}) | add // {}) as $cmap |
   [
-    (.formulae // [] | .[] | {
-      text: .name,
-      subtext: (.desc // ""),
-      badge: ((.installed[0].version // "") + " → " + (.versions.stable // "") + (if (.revision // 0) > 0 then "_" + (.revision | tostring) else "" end))
-    } + (if (.homepage // "") != "" then {click: ["/usr/bin/open", .homepage]} else {} end)),
-    (.casks // [] | .[] | {
-      text: .token,
-      subtext: (.desc // ""),
-      badge: ((.installed // "") + " → " + (.version // ""))
-    } + (if (.homepage // "") != "" then {click: ["/usr/bin/open", .homepage]} else {} end))
+    ($outdated.formulae[] | . as $o | ($fmap[$o.name] // {}) as $i | {
+      text: $o.name,
+      subtext: ($i.desc // ""),
+      badge: (($o.installed_versions[-1] // "") + " → " + ($o.current_version // ""))
+    } + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end)),
+    ($outdated.casks[] | . as $o | ($cmap[$o.name] // {}) as $i | {
+      text: $o.name,
+      subtext: ($i.desc // ""),
+      badge: (($o.installed_versions[-1] // "") + " → " + ($o.current_version // ""))
+    } + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end))
   ]
 ')
 
-count=${#pkg_array[@]}
 tooltip="Homebrew: $count update$( ((count == 1)) || echo s ) available"
 
 jq -n \
@@ -77,6 +111,15 @@ jq -n \
     ] + $pkg_menus)
   }'
 
+pkgs=$(jq -r '(.formulae[].name), (.casks[].name)' <<<"$outdated_json")
+if ((cask_count == 0)); then
+  notif_title="Newer formula$( ((formula_count == 1)) || echo e ) available"
+elif ((formula_count == 0)); then
+  notif_title="Newer cask$( ((cask_count == 1)) || echo s ) available"
+else
+  notif_title="Homebrew updates available"
+fi
+
 prev_pkgs=""
 if [[ -f "$notified_file" ]]; then
   prev_pkgs=$(<"$notified_file")
@@ -84,7 +127,7 @@ fi
 if [[ -n "$notifier" && "$pkgs" != "$prev_pkgs" ]]; then
   "$notifier" \
     -group "homebrew-outdated-pkgs" \
-    -title "Newer formula available" \
+    -title "$notif_title" \
     -message "$pkgs" \
     -sound Glass \
     -sender com.apple.Terminal >/dev/null 2>&1
