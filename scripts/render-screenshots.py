@@ -184,10 +184,11 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
         "brew-status": {
             "payload": {
                 "imagesymbol": "mug.fill",
-                "text": "",
+                "text": "4",
                 "menus": [
                     {"text": "Upgrade all", "click": "upgrade"},
                     {"text": "-"},
+                    {"text": "Formulae", "sectionheader": True},
                     {
                         "text": "git",
                         "subtext": "Distributed revision control system",
@@ -206,14 +207,38 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                         "badge": "0.6.12 → 0.7.2",
                         "click": "open",
                     },
+                    {"text": "-"},
+                    {"text": "Casks", "sectionheader": True},
                     {
                         "text": "ghostty",
                         "subtext": "Terminal emulator using platform-native UI",
                         "badge": "1.1.2 → 1.1.3",
                         "click": "open",
                     },
+                    {"text": "-"},
+                    {
+                        "text": "Services",
+                        "badge": "1/2",
+                        "submenus": [
+                            {
+                                "text": "mpd",
+                                "imagesymbol": "circle.fill",
+                                "imagecolor": "#22C55E",
+                                "badge": "running",
+                            },
+                            {
+                                "text": "postgresql@17",
+                                "imagesymbol": "circle",
+                                "imagecolor": "#9CA3AF",
+                                "badge": "stopped",
+                            },
+                        ],
+                    },
+                    {"text": "Clean up", "badge": "184M", "click": "cleanup"},
+                    {"text": "Check for updates", "click": "refresh"},
                 ],
             },
+            "open_submenu": 10,
             "width": 400,
         },
         "chinese-calendar": {
