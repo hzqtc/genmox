@@ -103,8 +103,7 @@ footer_menus=$(jq -n \
     }]
   else [] end) as $service_menus |
   [{text: "-"}] + $service_menus + [
-    ({text: "Clean up", click: $cleanup} + (if $cache_size != "" then {badge: $cache_size} else {} end)),
-    {text: "Check for updates", click: ["/usr/bin/true"], refresh: true}
+    ({text: "Clean up", click: $cleanup} + (if $cache_size != "" then {badge: $cache_size} else {} end))
   ]')
 
 if ((count == 0)); then
@@ -141,21 +140,32 @@ pkg_menuitems=$(jq -n \
   --argjson finfo "$formula_info" \
   --argjson cinfo "$cask_info" \
   '
+  def version_fields($old; $new):
+    ($old + " → " + $new) as $full |
+    ($old | split(",")[0]) as $old_base |
+    ($new | split(",")[0]) as $new_base |
+    (if ($old_base != $new_base) and ($old_base != $old or $new_base != $new) then
+      {badge: ($old_base + " → " + $new_base), tooltip: $full}
+    else
+      {badge: $full}
+    end);
   ($finfo.formulae // [] | map({(.name): .}) | add // {}) as $fmap |
   ($cinfo.casks // [] | map({(.token): .}) | add // {}) as $cmap |
   [
-    $outdated.formulae[] | . as $o | ($fmap[$o.name] // {}) as $i | {
+    $outdated.formulae[] | . as $o | ($fmap[$o.name] // {}) as $i |
+    ({
       text: $o.name,
-      subtext: ($i.desc // ""),
-      badge: (($o.installed_versions[-1] // "") + " → " + ($o.current_version // ""))
-    } + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end)
+      subtext: ($i.desc // "")
+    } + version_fields(($o.installed_versions[-1] // ""); ($o.current_version // ""))
+      + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end))
   ] as $formula_items |
   [
-    $outdated.casks[] | . as $o | ($cmap[$o.name] // {}) as $i | {
+    $outdated.casks[] | . as $o | ($cmap[$o.name] // {}) as $i |
+    ({
       text: $o.name,
-      subtext: ($i.desc // ""),
-      badge: (($o.installed_versions[-1] // "") + " → " + ($o.current_version // ""))
-    } + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end)
+      subtext: ($i.desc // "")
+    } + version_fields(($o.installed_versions[-1] // ""); ($o.current_version // ""))
+      + (if ($i.homepage // "") != "" then {click: ["/usr/bin/open", $i.homepage]} else {} end))
   ] as $cask_items |
   (if ($formula_items | length) > 0 then [{text: "Formulae", sectionheader: true}] + $formula_items else [] end) +
   (if ($formula_items | length) > 0 and ($cask_items | length) > 0 then [{text: "-"}] else [] end) +

@@ -235,7 +235,6 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                         ],
                     },
                     {"text": "Clean up", "badge": "184M", "click": "cleanup"},
-                    {"text": "Check for updates", "click": "refresh"},
                 ],
             },
             "open_submenu": 10,
