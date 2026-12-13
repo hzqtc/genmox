@@ -226,7 +226,7 @@ repo_status() {
   if [[ "$total_commits" != "0" ]]; then
     local time_since_last_commit
     time_since_last_commit=$(format_duration "$((NOW - last_commit_unix))")
-    subtext="$total_commits commits; last commit $time_since_last_commit"
+    subtext="$total_commits commits · $time_since_last_commit"
   else
     subtext="No commits yet"
   fi
