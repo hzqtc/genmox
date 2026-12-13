@@ -52,6 +52,14 @@ def _delete_submenu_item(script_path: str, section: str, key: str) -> dict[str, 
     }
 
 
+def _clear_section_item(script_path: str, section: str) -> dict[str, Any]:
+    return {
+        "text": "Clear",
+        "click": [sys.executable, script_path, "--clear-section", section],
+        "refresh": True,
+    }
+
+
 def _url_display(url: str) -> tuple[str, str]:
     parts = urlsplit(url)
     host = parts.netloc.removeprefix("www.")
@@ -117,6 +125,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                     ],
                 }
             )
+        items.append(_clear_section_item(script_path, "images"))
         sections.append(items)
 
     if colors:
@@ -148,6 +157,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                     ],
                 }
             )
+        items.append(_clear_section_item(script_path, "colors"))
         sections.append(items)
 
     if datetimes:
@@ -168,6 +178,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                     "submenus": submenus,
                 }
             )
+        items.append(_clear_section_item(script_path, "datetimes"))
         sections.append(items)
 
     if contacts:
@@ -210,6 +221,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                         "submenus": submenus,
                     }
                 )
+        items.append(_clear_section_item(script_path, "contacts"))
         sections.append(items)
 
     if tracking:
@@ -230,6 +242,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                     ],
                 }
             )
+        items.append(_clear_section_item(script_path, "tracking"))
         sections.append(items)
 
     if urls:
@@ -252,6 +265,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                     ],
                 }
             )
+        items.append(_clear_section_item(script_path, "urls"))
         sections.append(items)
 
     if paths:
@@ -278,6 +292,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                     ],
                 }
             )
+        items.append(_clear_section_item(script_path, "paths"))
         sections.append(items)
 
     if texts:
@@ -297,6 +312,7 @@ def build_menu(history: dict[str, Any], script_path: str) -> str:
                     ],
                 }
             )
+        items.append(_clear_section_item(script_path, "texts"))
         sections.append(items)
 
     menus: list[dict[str, Any]] = []

@@ -23,6 +23,7 @@ from extractors import (
 from history import (
     MAX_PER_SECTION,
     clear_all_history,
+    clear_section,
     clipboard_hash,
     delete_item,
     empty_history,
@@ -257,6 +258,22 @@ class TestClipboardMonitor(unittest.TestCase):
             hist = delete_item(hist, "images", newest_id, cache_dir=cache_dir)
             self.assertFalse(os.path.exists(os.path.join(cache_dir, f"{newest_id}.png")))
 
+            # Clear a single non-image section leaves other sections and markers intact
+            hist["colors"] = {"#ff9e6d": "#ff9e6d"}
+            hist["last_clipboard_hash"] = "keep-hash"
+            hist = clear_section(hist, "colors", cache_dir=cache_dir)
+            self.assertEqual(hist["colors"], {})
+            self.assertGreater(len(hist["urls"]), 0)
+            self.assertGreater(len(hist["images"]), 0)
+            self.assertEqual(hist["last_clipboard_hash"], "keep-hash")
+
+            # Clear images section empties images and prunes all cached PNGs, preserving other sections
+            hist = clear_section(hist, "images", cache_dir=cache_dir)
+            self.assertEqual(hist["images"], [])
+            self.assertEqual(os.listdir(cache_dir), [])
+            self.assertGreater(len(hist["urls"]), 0)
+            self.assertEqual(hist["last_pasteboard_change_count"], MAX_PER_SECTION + 1)
+
             # Clear all prunes remaining cached PNGs and preserves clipboard markers
             hpath = os.path.join(tmpdir, "hist.json")
             clear_all_history("abc123", current_change_count=42, path=hpath, cache_dir=cache_dir)
@@ -307,6 +324,21 @@ class TestClipboardMonitor(unittest.TestCase):
                 headers,
                 ["Images", "Colors", "Date & Time", "Contacts", "Tracking", "URLs", "Paths", "Text"],
             )
+            clear_items = [m for m in out["menus"] if m.get("text") == "Clear"]
+            self.assertEqual(
+                [m["click"][2:] for m in clear_items],
+                [
+                    ["--clear-section", "images"],
+                    ["--clear-section", "colors"],
+                    ["--clear-section", "datetimes"],
+                    ["--clear-section", "contacts"],
+                    ["--clear-section", "tracking"],
+                    ["--clear-section", "urls"],
+                    ["--clear-section", "paths"],
+                    ["--clear-section", "texts"],
+                ],
+            )
+            self.assertTrue(all(m.get("refresh") is True for m in clear_items))
             self.assertEqual(out["menus"][-1]["text"], "Clear all")
 
             data_items = [m for m in out["menus"] if "submenus" in m]

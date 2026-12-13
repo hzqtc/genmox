@@ -295,6 +295,34 @@ def delete_item(
     return updated
 
 
+def clear_section(
+    history: dict[str, Any],
+    section: str,
+    cache_dir: str | None = None,
+) -> dict[str, Any]:
+    """Remove all entries from `section` and prune any associated cache files."""
+    updated = {
+        "images": list(history.get("images") or []),
+        "colors": dict(history.get("colors") or {}),
+        "datetimes": list(history.get("datetimes") or []),
+        "contacts": list(history.get("contacts") or []),
+        "tracking": list(history.get("tracking") or []),
+        "urls": list(history.get("urls") or []),
+        "paths": list(history.get("paths") or []),
+        "texts": list(history.get("texts") or []),
+        "last_clipboard_hash": str(history.get("last_clipboard_hash") or ""),
+        "last_pasteboard_change_count": history.get("last_pasteboard_change_count"),
+    }
+    if section == "images":
+        updated["images"] = []
+        prune_unused_images(set(), cache_dir=cache_dir)
+    elif section == "colors":
+        updated["colors"] = {}
+    elif section in ("datetimes", "contacts", "tracking", "urls", "paths", "texts"):
+        updated[section] = []
+    return updated
+
+
 def clear_all_history(
     current_clip_hash: str = "",
     current_change_count: int | None = None,

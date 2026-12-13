@@ -10,6 +10,7 @@ import sys
 from extractors import classify_clipboard
 from history import (
     clear_all_history,
+    clear_section,
     clipboard_hash,
     delete_item,
     load_history,
@@ -43,6 +44,15 @@ def main() -> None:
     if "--clear" in sys.argv:
         new_cc = clear_system_clipboard()
         clear_all_history("", current_change_count=new_cc)
+        return
+
+    if "--clear-section" in sys.argv:
+        idx = sys.argv.index("--clear-section")
+        if idx + 1 < len(sys.argv):
+            section = sys.argv[idx + 1]
+            history = load_history()
+            updated = clear_section(history, section)
+            save_history(updated)
         return
 
     if "--delete" in sys.argv:
