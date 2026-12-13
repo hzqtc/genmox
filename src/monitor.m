@@ -376,7 +376,15 @@
       }
       if ([menuItemSubtitle isKindOfClass:[NSString class]] &&
           menuItemSubtitle.length > 0) {
-        menuItem.subtitle = menuItemSubtitle;
+        BOOL wasTruncated = NO;
+        menuItem.subtitle = [self truncatedSubtitle:menuItemSubtitle
+                                           maxWidth:270.0
+                                          truncated:&wasTruncated];
+        if (wasTruncated &&
+            !([menuItemTooltip isKindOfClass:[NSString class]] &&
+              menuItemTooltip.length > 0)) {
+          menuItemTooltip = menuItemSubtitle;
+        }
       }
       if ([menuItemBadge isKindOfClass:[NSString class]] &&
           menuItemBadge.length > 0) {
@@ -628,6 +636,55 @@
                                  operation:NSCompositingOperationSourceOver
                                   fraction:1.0];
                          }];
+}
+
+- (NSString *)truncatedSubtitle:(NSString *)subtitle
+                       maxWidth:(CGFloat)maxWidth
+                      truncated:(BOOL *)truncated {
+  if (truncated) {
+    *truncated = NO;
+  }
+  NSString *singleLine = [[subtitle
+      componentsSeparatedByCharactersInSet:[NSCharacterSet
+                                               newlineCharacterSet]]
+      componentsJoinedByString:@" "];
+  NSDictionary *attrs = @{
+    NSFontAttributeName :
+        [NSFont systemFontOfSize:[NSFont smallSystemFontSize]]
+  };
+  if ([singleLine sizeWithAttributes:attrs].width <= maxWidth) {
+    return singleLine;
+  }
+
+  NSString *ellipsis = @"…";
+  NSUInteger lo = 0;
+  NSUInteger hi = singleLine.length;
+  while (lo < hi) {
+    NSUInteger mid = (lo + hi + 1) / 2;
+    NSString *prefix = [[singleLine substringToIndex:mid]
+        stringByTrimmingCharactersInSet:[NSCharacterSet
+                                            whitespaceCharacterSet]];
+    NSString *candidate = [prefix stringByAppendingString:ellipsis];
+    if ([candidate sizeWithAttributes:attrs].width <= maxWidth) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  if (lo > 0 && lo < singleLine.length) {
+    NSRange seq = [singleLine rangeOfComposedCharacterSequenceAtIndex:lo];
+    if (seq.location < lo) {
+      lo = seq.location;
+    }
+  }
+
+  NSString *prefix = [[singleLine substringToIndex:lo]
+      stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+  if (truncated) {
+    *truncated = YES;
+  }
+  return [prefix stringByAppendingString:ellipsis];
 }
 
 - (NSView *)previewViewFromFile:(NSString *)path maxSize:(NSSize)maxSize {
