@@ -8,6 +8,7 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 brew_upgrade="$script_dir/brew-upgrade.as"
 brew_cleanup="$script_dir/brew-cleanup.as"
 notified_file="/tmp/genmox-brew-notified"
+update_interval=1800
 
 if [[ -z "$brew" ]]; then
   echo '{"imagesymbol":"exclamationmark.triangle","text":"Error brew not found"}'
@@ -19,8 +20,16 @@ if ! command -v jq &>/dev/null; then
   exit 1
 fi
 
-# Update brew and check for outdated packages
-"$brew" update >/dev/null 2>&1
+# Update brew at most once every 30 minutes (using Homebrew's own FETCH_HEAD mtime)
+brew_fetch_head="$("$brew" --repository 2>/dev/null)/.git/FETCH_HEAD"
+now=$(date +%s)
+last_update=0
+if [[ -f "$brew_fetch_head" ]]; then
+  last_update=$(stat -f %m "$brew_fetch_head" 2>/dev/null || echo 0)
+fi
+if ((now - last_update >= update_interval)); then
+  "$brew" update >/dev/null 2>&1
+fi
 export HOMEBREW_NO_AUTO_UPDATE=1
 
 outdated_json=$("$brew" outdated --json=v2 2>/dev/null)
@@ -65,17 +74,15 @@ if jq -e 'any(.[]; .user == "root" and (.status == "none" or .status == "unknown
   services_json=$(jq --argjson rs "$root_statuses" 'map(if $rs[.name] then .status = $rs[.name] else . end)' <<<"$services_json")
 fi
 
-# Cache size for Clean up badge
-cache_dir=$("$brew" --cache 2>/dev/null)
-cache_size=""
-if [[ -n "$cache_dir" && -d "$cache_dir" ]]; then
-  cache_size=$(du -sh "$cache_dir" 2>/dev/null | awk '{print $1}')
-fi
+# Reclaimable size for Clean up badge (matches brew-cleanup.as)
+cleanup_size=$(HOMEBREW_NO_COLOR=1 "$brew" cleanup --prune=all -n 2>/dev/null \
+  | sed -nE 's/.*This operation would free approximately (.+) of disk space\..*/\1/p' \
+  | tail -n 1)
 
 footer_menus=$(jq -n \
   --arg brew "$brew" \
   --arg cleanup "$brew_cleanup" \
-  --arg cache_size "$cache_size" \
+  --arg cleanup_size "$cleanup_size" \
   --argjson services "$services_json" \
   '
   ($services | length) as $total |
@@ -126,7 +133,7 @@ footer_menus=$(jq -n \
     }]
   else [] end) as $service_menus |
   [{text: "-"}] + $service_menus + [
-    {text: (if $cache_size != "" then "Clean up (" + $cache_size + ")" else "Clean up" end), click: $cleanup}
+    {text: (if $cleanup_size != "" then "Clean up (" + $cleanup_size + ")" else "Clean up" end), click: $cleanup}
   ]')
 
 if ((count == 0)); then

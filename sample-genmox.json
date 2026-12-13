@@ -2,7 +2,7 @@
   {
     "name": "Homebrew status",
     "command": "/path/to/monitors/brew-status/brew-status.sh",
-    "interval": 1800
+    "interval": 60
   },
   {
     "name": "Chinese calendar",
