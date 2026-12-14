@@ -38,11 +38,7 @@ if [[ "$mpd_status" =~ \[(playing|paused)\] ]]; then
   title=${title##*/}  # remove directory path
   title=${title#* - } # remove Artist ("<artist> - <song>")
   progress=$(echo "$mpd_status" | grep -Eo "[0-9]+:[0-9]{2}(:[0-9]{2})?/[0-9]+:[0-9]{2}(:[0-9]{2})?" || true)
-  short_title="$title"
-  if ((${#short_title} > 24)); then
-    short_title="${short_title:0:23}…"
-  fi
-  menu_text="$short_title $progress"
+  menu_text="$progress"
   tooltip="$title${progress:+ ($progress)}"
 
   # Current track position in playlist
@@ -52,6 +48,7 @@ if [[ "$mpd_status" =~ \[(playing|paused)\] ]]; then
   current_pos=${current_pos:-0}
 else
   status="stopped"
+  title=""
   menu_text=""
   tooltip="MPD: Stopped"
   current_pos=0
@@ -109,8 +106,8 @@ if [[ "$mpd_status" =~ volume:[[:space:]]*([0-9]+)% ]]; then
 fi
 
 case "$status" in
-playing) image_symbol="play.fill" ;;
-paused) image_symbol="pause.fill" ;;
+playing) image_symbol="play.circle.fill" ;;
+paused) image_symbol="pause.circle" ;;
 *) image_symbol="music.note" ;;
 esac
 
@@ -119,9 +116,10 @@ jq -n \
   --arg menu_text "$menu_text" \
   --arg tooltip "$tooltip" \
   --arg status "$status" \
+  --arg title "$title" \
   --arg mpc "$mpc" \
   --arg restart "$restart_cmd" \
-  --arg pos_label "Playlist Position: $current_pos/$playlist_len" \
+  --arg pos_label "Track $current_pos/$playlist_len" \
   --argjson playlist "$playlist_json" \
   --argjson add_tracks "$add_json" \
   --argjson saved_playlists "$saved_playlists_json" \
@@ -134,7 +132,18 @@ jq -n \
     text: $menu_text,
     tooltip: $tooltip,
     menus: ([
-      {text: $pos_label, submenus: $playlist},
+      (if $title != "" then
+        {
+          text: (if ($title | length) > 40 then ($title[0:39] + "…") else $title end),
+          subtext: $pos_label,
+          submenus: $playlist
+        } + (if ($title | length) > 40 then {tooltip: $title} else {} end)
+      else
+        {
+          text: ("Playlist: " + (($playlist | length) | tostring) + (if ($playlist | length) == 1 then " track" else " tracks" end)),
+          submenus: $playlist
+        }
+      end),
       {text: "-"}
     ] + (
       if $status == "stopped" then

@@ -404,11 +404,12 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
         },
         "now-playing": {
             "payload": {
-                "imagesymbol": "play.fill",
-                "text": "Nuvole Bianche 2:14/5:57",
+                "imagesymbol": "play.circle.fill",
+                "text": "2:14/5:57",
                 "menus": [
                     {
-                        "text": "Playlist Position: 4/18",
+                        "text": "Nuvole Bianche",
+                        "subtext": "Track 4/18",
                         "submenus": [{"text": "Track"}],
                     },
                     {"text": "-"},
