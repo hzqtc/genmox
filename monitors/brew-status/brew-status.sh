@@ -51,7 +51,7 @@ formula_count=${#formula_names[@]}
 cask_count=${#cask_names[@]}
 count=$((formula_count + cask_count))
 
-# Homebrew services submenu (if any services are managed)
+# Homebrew services section (if any services are managed)
 services_json=$(env -u TMUX "$brew" services list --json 2>/dev/null)
 if ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$services_json"; then
   services_json='[]'
@@ -94,43 +94,40 @@ footer_menus=$(jq -n \
     else
       "\($running)/\($total)"
     end) as $svc_badge |
-    [{
-      text: ("Services (" + $svc_badge + ")"),
-      submenus: [
-        $services[] | . as $s |
-        (if $s.status == "started" then
-          {imagesymbol: "circle.fill", imagecolor: "#22C55E", state: "running"}
-        elif $s.status == "error" then
-          {imagesymbol: "exclamationmark.circle.fill", imagecolor: "#EF4444", state: (if $s.exit_code != null then "error (\($s.exit_code))" else "error" end)}
-        elif ($s.status == "none" or $s.status == "stopped") then
-          {imagesymbol: "circle", imagecolor: "#9CA3AF", state: "stopped"}
-        else
-          {imagesymbol: "circle.dashed", imagecolor: "#F59E0B", state: ($s.status // "unknown")}
-        end) as $meta |
-        {
-          text: ($s.name + " (" + $meta.state + ")"),
-          imagesymbol: $meta.imagesymbol,
-          imagecolor: $meta.imagecolor,
-          submenus: (
-            if $s.user == "root" then (
-              if $s.status == "started" then [
-                {text: "Copy sudo restart", copy: ("sudo brew services restart " + $s.name)},
-                {text: "Copy sudo stop", copy: ("sudo brew services stop " + $s.name)}
-              ] else [
-                {text: "Copy sudo start", copy: ("sudo brew services start " + $s.name)},
-                {text: "Copy sudo restart", copy: ("sudo brew services restart " + $s.name)}
-              ] end
-            ) elif $s.status == "started" then [
-              {text: "Restart", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "restart", $s.name], refresh: true},
-              {text: "Stop", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "stop", $s.name], refresh: true}
+    [{text: ("Services (" + $svc_badge + ")"), sectionheader: true}] + [
+      $services[] | . as $s |
+      (if $s.status == "started" then
+        {imagesymbol: "circle.fill", imagecolor: "#22C55E", state: "running"}
+      elif $s.status == "error" then
+        {imagesymbol: "exclamationmark.circle.fill", imagecolor: "#EF4444", state: (if $s.exit_code != null then "error (\($s.exit_code))" else "error" end)}
+      elif ($s.status == "none" or $s.status == "stopped") then
+        {imagesymbol: "circle", imagecolor: "#9CA3AF", state: "stopped"}
+      else
+        {imagesymbol: "circle.dashed", imagecolor: "#F59E0B", state: ($s.status // "unknown")}
+      end) as $meta |
+      {
+        text: ($s.name + " (" + $meta.state + ")"),
+        imagesymbol: $meta.imagesymbol,
+        imagecolor: $meta.imagecolor,
+        submenus: (
+          if $s.user == "root" then (
+            if $s.status == "started" then [
+              {text: "Copy sudo restart", copy: ("sudo brew services restart " + $s.name)},
+              {text: "Copy sudo stop", copy: ("sudo brew services stop " + $s.name)}
             ] else [
-              {text: "Start", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "start", $s.name], refresh: true},
-              {text: "Restart", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "restart", $s.name], refresh: true}
+              {text: "Copy sudo start", copy: ("sudo brew services start " + $s.name)},
+              {text: "Copy sudo restart", copy: ("sudo brew services restart " + $s.name)}
             ] end
-          )
-        }
-      ]
-    }]
+          ) elif $s.status == "started" then [
+            {text: "Restart", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "restart", $s.name], refresh: true},
+            {text: "Stop", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "stop", $s.name], refresh: true}
+          ] else [
+            {text: "Start", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "start", $s.name], refresh: true},
+            {text: "Restart", click: ["/usr/bin/env", "-u", "TMUX", $brew, "services", "restart", $s.name], refresh: true}
+          ] end
+        )
+      }
+    ] + [{text: "-"}]
   else [] end) as $service_menus |
   [{text: "-"}] + $service_menus + [
     {text: (if $cleanup_size != "" then "Clean up (" + $cleanup_size + ")" else "Clean up" end), click: $cleanup}

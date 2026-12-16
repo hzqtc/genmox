@@ -214,25 +214,29 @@ def build_mock_monitors() -> dict[str, dict[str, Any]]:
                         "click": "open",
                     },
                     {"text": "-"},
+                    {"text": "Services (1/2)", "sectionheader": True},
                     {
-                        "text": "Services (1/2)",
+                        "text": "mpd (running)",
+                        "imagesymbol": "circle.fill",
+                        "imagecolor": "#22C55E",
                         "submenus": [
-                            {
-                                "text": "mpd (running)",
-                                "imagesymbol": "circle.fill",
-                                "imagecolor": "#22C55E",
-                            },
-                            {
-                                "text": "postgresql@17 (stopped)",
-                                "imagesymbol": "circle",
-                                "imagecolor": "#9CA3AF",
-                            },
+                            {"text": "Restart", "click": "restart"},
+                            {"text": "Stop", "click": "stop"},
                         ],
                     },
+                    {
+                        "text": "postgresql@17 (stopped)",
+                        "imagesymbol": "circle",
+                        "imagecolor": "#9CA3AF",
+                        "submenus": [
+                            {"text": "Start", "click": "start"},
+                            {"text": "Restart", "click": "restart"},
+                        ],
+                    },
+                    {"text": "-"},
                     {"text": "Clean up (184M)", "click": "cleanup"},
                 ],
             },
-            "open_submenu": 12,
             "width": 360,
         },
         "chinese-calendar": {
